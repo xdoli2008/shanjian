@@ -1,0 +1,96 @@
+{
+  "verdict": "PASS",
+  "direction": "餐桌日刊",
+  "scope": "静态设计、原生布局、需求覆盖与导出一致性；不代表软件功能已实现",
+  "functionalPages": 53,
+  "stateGroups": 8,
+  "desktopLayouts": 8,
+  "canonicalExports": 69,
+  "narrowSamples": 8,
+  "nativeNodes": 5107,
+  "nativeLayoutEngine": "Pen CLI headless",
+  "clippingIssues": 0,
+  "smallTextIssues": 0,
+  "featureRequirements": 17,
+  "acceptanceScenarios": 26,
+  "extraRequirements": [
+    "UX01"
+  ],
+  "functionalDesignPreserved": true,
+  "galleryScriptSyntax": "PASS",
+  "galleryAssetLinks": "PASS",
+  "rootOverlap": "PASS",
+  "colorChecks": [
+    {
+      "name": "正文",
+      "foreground": "#20251F",
+      "background": "#FFFFFF",
+      "ratio": 15.6,
+      "minimum": 4.5
+    },
+    {
+      "name": "主按钮",
+      "foreground": "#FFFFFF",
+      "background": "#20251F",
+      "ratio": 15.6,
+      "minimum": 4.5
+    },
+    {
+      "name": "青柠票据",
+      "foreground": "#20251F",
+      "background": "#D5F46C",
+      "ratio": 12.62,
+      "minimum": 4.5
+    },
+    {
+      "name": "辅助文字",
+      "foreground": "#596153",
+      "background": "#FFFFFF",
+      "ratio": 6.44,
+      "minimum": 4.5
+    },
+    {
+      "name": "边注说明",
+      "foreground": "#596153",
+      "background": "#F1F4EE",
+      "ratio": 5.8,
+      "minimum": 4.5
+    },
+    {
+      "name": "选项辅助文字",
+      "foreground": "#596153",
+      "background": "#D5F46C",
+      "ratio": 5.21,
+      "minimum": 4.5
+    },
+    {
+      "name": "手写批注",
+      "foreground": "#C64228",
+      "background": "#FFFFFF",
+      "ratio": 4.99,
+      "minimum": 4.5
+    },
+    {
+      "name": "错误文字",
+      "foreground": "#C64228",
+      "background": "#FFF5F1",
+      "ratio": 4.65,
+      "minimum": 4.5
+    },
+    {
+      "name": "补充链接",
+      "foreground": "#415A1B",
+      "background": "#FFFFFF",
+      "ratio": 7.77,
+      "minimum": 4.5
+    },
+    {
+      "name": "输入轮廓",
+      "foreground": "#7A8372",
+      "background": "#FFFFFF",
+      "ratio": 3.95,
+      "minimum": 3
+    }
+  ],
+  "penBytes": 1990588
+}

@@ -1,0 +1,22 @@
+import type { AppContext } from '../../app/routeTypes';
+import { useState } from 'react';
+import { CookingService } from '@shanjian/core/application/cooking/cookingService';
+import { RecipeService } from '@shanjian/core/application/recipes/recipeService';
+import { PlanService } from '@shanjian/core/application/planning/planService';
+import { CookPage, BatchCard } from './CookPage';
+import { bi, DataState, Field, Link, SpaceRequired, useAction, useData } from '../shared/ui';
+
+export function CookingRoute({ app }: { app: AppContext }) {
+  return app.space ? <CookingContent app={app} key={app.path + app.query.toString()} /> : <SpaceRequired app={app} />;
+}
+function CookingContent({ app }: { app: AppContext }) {
+  const service = new CookingService(app.repository, app.space!.id); const action = useAction(app); const [versionId, setVersionId] = useState(app.query.get('version') ?? ''); const [servings, setServings] = useState(String(app.profile!.householdServings));
+  const state = useData(app, async () => ({ ...await service.state(), catalog: await new RecipeService(app.repository, app.space!.id).catalog(), plans: await new PlanService(app.repository, app.space!.id).list() }));
+  if (!state.data || state.error) return <DataState app={app} {...state} />;
+  const { catalog, sessions, progress, batches, plans } = state.data; const session = sessions.find(item => item.id === app.query.get('session')); const entry = plans.find(item => item.id === app.query.get('plan'));
+  if (session) { const version = catalog.versions.find(item => item.id === session.versionRef.versionId); const savedProgress = progress.find(item => item.sessionId === session.id); if (!version || !savedProgress) return <p role="alert">COOKING_REFERENCE_MISSING</p>; return session.status === 'completed' ? <section><h1>{bi(app, '本次制作已完成', 'This cooking session is complete')}</h1><Link app={app} to={`/cook/batches?id=${session.batchId}`}>{bi(app, '查看制作批次', 'View the batch')}</Link></section> : <CookPage app={app} session={session} progress={savedProgress} version={version} />; }
+  if (app.path === '/cook/batches') return <section><h1>{bi(app, '做好了，留给下一餐', 'Made with the next meal in mind')}</h1><p className="lede">{bi(app, '剩余量来自制作产出减去有效实际用餐，不作食物安全或保存期限保证。', 'Remaining servings equal produced yield minus valid meal consumption. This does not determine food safety or shelf life.')}</p>{batches.filter(batch => !app.query.get('id') || batch.id === app.query.get('id')).map(batch => <BatchCard key={batch.id} app={app} batch={batch} name={catalog.versions.find(item => item.id === batch.versionRef.versionId)?.name ?? bi(app, '版本缺失，请检查恢复包', 'Version missing; check recovery data')} />)}<Link app={app} to="/cook">{bi(app, '开始下一次制作', 'Start another cooking session')}</Link></section>;
+  return <section className="reading-width"><h1>{bi(app, '到厨房里去', 'Time for the kitchen')}</h1><p className="lede">{bi(app, '制作与吃过分别记录。也可以先恢复上次进度。', 'Cooking and eating are recorded separately. Resume an earlier session whenever you need.')}</p>{sessions.filter(item => item.status !== 'completed').map(item => <p key={item.id}><Link app={app} to={`/cook?session=${item.id}`}>{bi(app, '恢复进度', 'Resume')} · {catalog.versions.find(version => version.id === item.versionRef.versionId)?.name}</Link></p>)}
+    <Field label={bi(app, '本次制作菜谱版本', 'Recipe version to cook')}><select value={entry?.versionRef?.versionId ?? versionId} onChange={event => setVersionId(event.target.value)} disabled={Boolean(entry)}><option value="">—</option>{catalog.versions.map(version => <option key={version.id} value={version.id}>{version.name} · V{version.sequence}</option>)}</select></Field><Field label={bi(app, '本次准备做几份', 'Servings to prepare')}><input type="number" min="0.01" step="any" value={servings} onChange={event => setServings(event.target.value)} /></Field><button className="button primary" disabled={action.busy} onClick={() => { void action.execute({ versionId: entry?.versionRef?.versionId ?? versionId, servings, plan: entry?.id ?? null }, async id => { const result = await service.startCooking(entry?.id ?? null, entry?.versionRef?.versionId ?? versionId, id, Number(servings)); app.navigate(`/cook?session=${result.id}`); }); }}>{bi(app, '开始并保存制作进度', 'Start and save cooking progress')}</button>{action.status}<Link app={app} to="/cook/batches">{bi(app, '查看剩余熟食和制作心得', 'View leftovers and cooking notes')}</Link>
+  </section>;
+}

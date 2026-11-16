@@ -1,0 +1,31 @@
+.today-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 40px; }
+.journal-date { display: flex; gap: 16px; justify-content: space-between; margin-bottom: 20px; border-bottom: 1.5px solid var(--ink); padding-bottom: 12px; font-size: 12px; font-weight: 700; }
+.daily-cover { position: relative; overflow: hidden; padding: 36px; min-height: 370px; background: var(--accent); }
+.daily-cover h1 { font-size: clamp(40px, 4vw, 62px); white-space: pre-line; max-width: 9ch; line-height: 1.15; position: relative; z-index: 1; }
+.daily-cover > p { max-width: 27ch; font-size: 14px; line-height: 1.7; white-space: pre-line; position: relative; z-index: 1; }
+.daily-cover > .button { margin-top: 8px; position: relative; z-index: 1; }
+.section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 40px; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+.section-title h2 { margin: 0; }
+.section-title a { font-size: 14px; }
+.timeline-meal { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 24px; border-bottom: 1px solid var(--line); padding: 24px 0; }
+.timeline-label { display: flex; flex-direction: column; gap: 8px; }
+.timeline-label h3 { margin: 0; }
+.timeline-meal p { margin-bottom: 8px; font-size: 14px; }
+.timeline-meal a { font-size: 14px; }
+.next-meal { background: var(--paper); padding: 28px; margin-top: 32px; }
+.daily-summary .section-title { margin-top: 0; }
+.summary-bucket { padding: 24px 0; border-bottom: 1px solid var(--line); }
+.bucket-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 24px; }
+.bucket-heading h2 { margin-bottom: 0; font-size: 18px; }
+.metric-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; margin-bottom: 20px; font-size: 14px; }
+.metric-row .muted { font-size: 12px; }
+.metric-row p { margin: 4px 0; }
+.estimate-value { display: flex; flex-direction: column; gap: 4px; }
+.estimate-value > .quantity-text { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.estimate-value summary { font-size: 12px; }
+.estimate-value details { font-size: 12px; padding: 0; overflow-wrap: anywhere; }
+.summary-date-filter { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 32px; }
+.summary-date-filter .field { margin: 0; }
+.summary-date-filter input { max-width: 220px; }
+@media (max-width: 1199px) { .today-layout { grid-template-columns: minmax(0, 1fr) 290px; gap: 28px; } }
+@media (max-width: 767px) { .today-layout { grid-template-columns: minmax(0, 1fr); gap: 48px; } .daily-cover { padding: 28px 24px; min-height: 410px; } .daily-cover h1 { font-size: 44px; } .journal-date > span:last-child { display: none; } .timeline-meal { grid-template-columns: minmax(0, 1fr); gap: 8px; } .daily-summary .section-title { margin-top: 0; } }

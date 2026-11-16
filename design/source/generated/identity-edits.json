@@ -1,0 +1,1 @@
+{"editId": "CrEgA", "edits": [{"find": "&&['screen','state','desktop'].includes(n.metadata.type)", "replace": "&&['screen','state','desktop'].includes(n.metadata.type)&&n.name.startsWith(n.metadata.screenId+' \u00b7 ')"}]}

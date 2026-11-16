@@ -1,0 +1,23 @@
+[
+  {
+    "key": "bowl",
+    "source": "https://images.unsplash.com/photo-1626266800035-0f65355cb33a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4NDM0ODN8MHwxfHJhbmRvbXx8fHx8fHx8fDE3OTQ3NTU2MjV8&ixlib=rb-4.1.0&q=80&w=1080",
+    "local": "./assets/bowl.jpg",
+    "purpose": "设计构图占位，非对应菜谱实拍",
+    "bytes": 169014
+  },
+  {
+    "key": "noodles",
+    "source": "https://images.unsplash.com/photo-1634818114215-fb2df804cdff?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4NDM0ODN8MHwxfHJhbmRvbXx8fHx8fHx8fDE3OTQ3NTU2MjZ8&ixlib=rb-4.1.0&q=80&w=1080",
+    "local": "./assets/noodles.jpg",
+    "purpose": "设计构图占位，非对应菜谱实拍",
+    "bytes": 95952
+  },
+  {
+    "key": "oatmeal",
+    "source": "https://images.unsplash.com/photo-1682622110332-d50f50b7146d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4NDM0ODN8MHwxfHJhbmRvbXx8fHx8fHx8fDE3OTQ3NTU2MjZ8&ixlib=rb-4.1.0&q=80&w=1080",
+    "local": "./assets/oatmeal.jpg",
+    "purpose": "设计构图占位，非对应菜谱实拍",
+    "bytes": 157995
+  }
+]

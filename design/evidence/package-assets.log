@@ -1,0 +1,20 @@
+[INFO] Starting pen.dev (headless)...
+[INFO] Ready.
+
+[1mpen.dev Interactive Shell[22m
+[2mFile: D:\workSpace\xdoli\shanjian\design\shanjian.pen[22m
+[2mType tool calls like: read_skill({ path: "pen-schema.md" })[22m
+[2mType save() to save, exit() to quit.[22m
+
+[36mpen[39m [2m>[22m OK
+
+Global variables (e.g. photoFills) carry over to subsequent calls!
+
+## Print output
+PACKAGED_PHOTOS 23  
+STAGE_OK package-assets
+
+
+[32mSaved D:\workSpace\xdoli\shanjian\design\shanjian.pen[39m
+
+[2mGoodbye.[22m

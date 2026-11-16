@@ -1,0 +1,623 @@
+[
+  {
+    "id": "S01",
+    "title": "从一顿好饭开始",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S01/UDuKZ.png",
+    "width": 390,
+    "height": 866
+  },
+  {
+    "id": "S02",
+    "title": "你的日常",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S02/gEtoA.png",
+    "width": 390,
+    "height": 892
+  },
+  {
+    "id": "S03",
+    "title": "口味与需要避开的",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S03/r9TSXH.png",
+    "width": 390,
+    "height": 1014
+  },
+  {
+    "id": "S04",
+    "title": "按你的节奏买菜",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S04/Fl1kQ.png",
+    "width": 390,
+    "height": 944
+  },
+  {
+    "id": "S05",
+    "title": "先收好第一道菜",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S05/XkkVM.png",
+    "width": 390,
+    "height": 866
+  },
+  {
+    "id": "S06",
+    "title": "今天，慢慢吃好",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S06/OUTR0.png",
+    "width": 390,
+    "height": 1748
+  },
+  {
+    "id": "S07",
+    "title": "今天吃了多少",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S07/ToqS2.png",
+    "width": 390,
+    "height": 1163
+  },
+  {
+    "id": "S08",
+    "title": "记下这一餐",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S08/E1pDkR.png",
+    "width": 390,
+    "height": 1038
+  },
+  {
+    "id": "S09",
+    "title": "用餐记录",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S09/F8m51.png",
+    "width": 390,
+    "height": 884
+  },
+  {
+    "id": "S10",
+    "title": "给后面的餐一点调整",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S10/lnU8J.png",
+    "width": 390,
+    "height": 1031
+  },
+  {
+    "id": "S11",
+    "title": "安排今天的三餐",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S11/Udlrm.png",
+    "width": 390,
+    "height": 1436
+  },
+  {
+    "id": "S12",
+    "title": "把这一周安排好",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S12/HK0jb.png",
+    "width": 390,
+    "height": 1209
+  },
+  {
+    "id": "S13",
+    "title": "这几天怎么吃",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S13/FWUuE.png",
+    "width": 390,
+    "height": 1164
+  },
+  {
+    "id": "S14",
+    "title": "这一餐吃什么",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S14/Y2Th1.png",
+    "width": 390,
+    "height": 1159
+  },
+  {
+    "id": "S15",
+    "title": "只换这一道",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S15/gtJoZ.png",
+    "width": 390,
+    "height": 1019
+  },
+  {
+    "id": "S16",
+    "title": "常用餐单",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S16/Ne4VZ.png",
+    "width": 390,
+    "height": 1047
+  },
+  {
+    "id": "S17",
+    "title": "你的拿手菜，慢慢积累",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S17/T7MGY.png",
+    "width": 390,
+    "height": 1445
+  },
+  {
+    "id": "S18",
+    "title": "收好一道喜欢的菜",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S18/DLpMI.png",
+    "width": 390,
+    "height": 874
+  },
+  {
+    "id": "S19",
+    "title": "先核对，再收进菜谱",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S19/noEuf.png",
+    "width": 390,
+    "height": 1364
+  },
+  {
+    "id": "S20",
+    "title": "把做法记清楚",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S20/aEgfn.png",
+    "width": 390,
+    "height": 1546
+  },
+  {
+    "id": "S21",
+    "title": "香煎鸡腿蔬菜碗",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S21/C31oe.png",
+    "width": 390,
+    "height": 1548
+  },
+  {
+    "id": "S22",
+    "title": "每次改进，都留得住",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S22/kRedm.png",
+    "width": 390,
+    "height": 939
+  },
+  {
+    "id": "S23",
+    "title": "做成适合你的版本",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S23/u0rO6.png",
+    "width": 390,
+    "height": 1109
+  },
+  {
+    "id": "S24",
+    "title": "专心做这一道",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S24/S2bu1.png",
+    "width": 390,
+    "height": 1188
+  },
+  {
+    "id": "S25",
+    "title": "这次做了多少",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S25/HijhV.png",
+    "width": 390,
+    "height": 1060
+  },
+  {
+    "id": "S26",
+    "title": "留一句给下次的自己",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S26/leKEy.png",
+    "width": 390,
+    "height": 1026
+  },
+  {
+    "id": "S27",
+    "title": "越做，越了解自己",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S27/r52Frv.png",
+    "width": 390,
+    "height": 1204
+  },
+  {
+    "id": "S28",
+    "title": "买菜，有条有理",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S28/WFaEm.png",
+    "width": 390,
+    "height": 1433
+  },
+  {
+    "id": "S29",
+    "title": "这次买到哪一餐",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S29/y7G7pp.png",
+    "width": 390,
+    "height": 1153
+  },
+  {
+    "id": "S30",
+    "title": "这项为什么要买",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S30/BEI74.png",
+    "width": 390,
+    "height": 1146
+  },
+  {
+    "id": "S31",
+    "title": "清单变化先看一眼",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S31/QjKod.png",
+    "width": 390,
+    "height": 1054
+  },
+  {
+    "id": "S32",
+    "title": "我的餐笺",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S32/v6OLLX.png",
+    "width": 390,
+    "height": 1165
+  },
+  {
+    "id": "S33",
+    "title": "按你在意的来",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S33/nTleA.png",
+    "width": 390,
+    "height": 1254
+  },
+  {
+    "id": "S34",
+    "title": "设定一个参考范围",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S34/v53MD.png",
+    "width": 390,
+    "height": 1480
+  },
+  {
+    "id": "S35",
+    "title": "接入你自己的 AI",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S35/DEHix.png",
+    "width": 390,
+    "height": 1275
+  },
+  {
+    "id": "S36",
+    "title": "连接与能力检查",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S36/vt7Wc.png",
+    "width": 390,
+    "height": 1286
+  },
+  {
+    "id": "S37",
+    "title": "AI 整理进度",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S37/lsXAn.png",
+    "width": 390,
+    "height": 1025
+  },
+  {
+    "id": "S38",
+    "title": "让餐笺适合你",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S38/gHXCb.png",
+    "width": 390,
+    "height": 928
+  },
+  {
+    "id": "S39",
+    "title": "规则与权限，先看清楚",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S39/G9lBs.png",
+    "width": 390,
+    "height": 1319
+  },
+  {
+    "id": "S40",
+    "title": "把你的餐笺留好",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S40/w4PwYT.png",
+    "width": 390,
+    "height": 1157
+  },
+  {
+    "id": "S41",
+    "title": "恢复前先核对",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S41/L3mm5.png",
+    "width": 390,
+    "height": 1158
+  },
+  {
+    "id": "S42",
+    "title": "关于膳笺",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S42/p6WX8.png",
+    "width": 390,
+    "height": 930
+  },
+  {
+    "id": "S43",
+    "title": "语言与显示",
+    "phase": "P0",
+    "kind": "p0",
+    "image": "previews/screens/S43/vi4df.png",
+    "width": 390,
+    "height": 1004
+  },
+  {
+    "id": "F01",
+    "title": "从图片里整理菜谱",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F01/kCVnf.png",
+    "width": 390,
+    "height": 965
+  },
+  {
+    "id": "F02",
+    "title": "管理已安装扩展",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F02/EvkLL.png",
+    "width": 390,
+    "height": 832
+  },
+  {
+    "id": "F03",
+    "title": "在自己的设备间接续",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F03/Wwk7k.png",
+    "width": 390,
+    "height": 1108
+  },
+  {
+    "id": "F04",
+    "title": "这次修改需要你选择",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F04/ZnUG8.png",
+    "width": 390,
+    "height": 957
+  },
+  {
+    "id": "F05",
+    "title": "这个月买菜花了多少",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F05/A3qRF.png",
+    "width": 390,
+    "height": 869
+  },
+  {
+    "id": "F06",
+    "title": "把小票核对清楚",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F06/o7mL3a.png",
+    "width": 390,
+    "height": 1363
+  },
+  {
+    "id": "F07",
+    "title": "家里还有哪些",
+    "phase": "P1",
+    "kind": "future",
+    "image": "previews/screens/F07/lawVM.png",
+    "width": 390,
+    "height": 1153
+  },
+  {
+    "id": "F08",
+    "title": "活动也可以记下来",
+    "phase": "P2",
+    "kind": "future",
+    "image": "previews/screens/F08/e739ck.png",
+    "width": 390,
+    "height": 1200
+  },
+  {
+    "id": "F09",
+    "title": "一起吃，也各自合适",
+    "phase": "P2",
+    "kind": "future",
+    "image": "previews/screens/F09/eIawe.png",
+    "width": 390,
+    "height": 1078
+  },
+  {
+    "id": "F10",
+    "title": "发现适合自己的扩展",
+    "phase": "P2",
+    "kind": "future",
+    "image": "previews/screens/F10/C5ih5.png",
+    "width": 390,
+    "height": 823
+  },
+  {
+    "id": "D01",
+    "title": "今天",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D01/D72p5K.png",
+    "width": 1440,
+    "height": 977
+  },
+  {
+    "id": "D02",
+    "title": "一周计划",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D02/b2Z0ck.png",
+    "width": 1440,
+    "height": 1007
+  },
+  {
+    "id": "D03",
+    "title": "菜谱库",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D03/xWjB8.png",
+    "width": 1440,
+    "height": 931
+  },
+  {
+    "id": "D04",
+    "title": "菜谱详情",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D04/MrTO2.png",
+    "width": 1440,
+    "height": 988
+  },
+  {
+    "id": "D05",
+    "title": "采购清单",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D05/Dt0Jq.png",
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "D06",
+    "title": "目标与来源",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D06/ToUyg.png",
+    "width": 1440,
+    "height": 845
+  },
+  {
+    "id": "D07",
+    "title": "连接与数据",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D07/NqB6K.png",
+    "width": 1440,
+    "height": 976
+  },
+  {
+    "id": "D08",
+    "title": "个人统计",
+    "phase": "桌面",
+    "kind": "desktop",
+    "image": "previews/screens/D08/ERWna.png",
+    "width": 1440,
+    "height": 839
+  },
+  {
+    "id": "U01",
+    "title": "空菜谱与无搜索结果",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U01/mAAvN.png",
+    "width": 390,
+    "height": 522
+  },
+  {
+    "id": "U02",
+    "title": "重复收藏与多菜谱拆分",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U02/XUrpj.png",
+    "width": 390,
+    "height": 598
+  },
+  {
+    "id": "U03",
+    "title": "排餐不足与规则冲突",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U03/W33Tw.png",
+    "width": 390,
+    "height": 662
+  },
+  {
+    "id": "U04",
+    "title": "营养未知与口径核对",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U04/NEXSP.png",
+    "width": 390,
+    "height": 522
+  },
+  {
+    "id": "U05",
+    "title": "AI 发送范围确认",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U05/s7b9q.png",
+    "width": 390,
+    "height": 545
+  },
+  {
+    "id": "U06",
+    "title": "离线与保存失败",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U06/HyVEv.png",
+    "width": 390,
+    "height": 563
+  },
+  {
+    "id": "U07",
+    "title": "删除影响与归档确认",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U07/wPNN9.png",
+    "width": 390,
+    "height": 522
+  },
+  {
+    "id": "U08",
+    "title": "语言切换与较长英文",
+    "phase": "状态",
+    "kind": "state",
+    "image": "previews/screens/U08/MIP3L.png",
+    "width": 390,
+    "height": 563
+  }
+]

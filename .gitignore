@@ -1,0 +1,19 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# 本地工作流状态与界面检查产物
+.workflow/
+.impeccable/
+.codegraph/
+
+# 本地环境变量与凭据
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

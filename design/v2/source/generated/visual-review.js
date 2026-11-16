@@ -1,0 +1,1 @@
+const targets={};Get((n,c)=>{if(c.depth===0&&n.metadata?.screenId&&n.name.startsWith(n.metadata.screenId+' · '))targets[n.metadata.screenId]=n.id;});TakeScreenshot([targets.S06,targets.D02]);Print('VISUAL_REVIEW_CAPTURED');

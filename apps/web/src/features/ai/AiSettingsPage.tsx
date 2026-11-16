@@ -1,0 +1,24 @@
+import { useEffect, useRef, useState } from 'react';
+import type { AppContext } from '../../app/routeTypes';
+import { useDraft } from '../../app/routeTypes';
+import type { AiConfig, CapabilityReport } from '@shanjian/core/application/ai/types';
+import { AiService, clearSessionCredential, hasSessionCredential } from '@shanjian/core/application/ai/aiService';
+import { bi, Field, useAction } from '../shared/ui';
+export function AiSettingsPage({ app, config }: { app: AppContext; config: AiConfig | null }) {
+  const [draft, setDraft] = useDraft<AiConfig>(app, 'ai-public-config', () => config ?? { endpoint: '', model: '' });
+  const [credential, setCredential] = useState(''); const [credentialPresent, setCredentialPresent] = useState(hasSessionCredential(app.space!, draft));
+  const [report, setReport] = useState<CapabilityReport | null>(null); const probe = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; probe.current?.abort(new Error('AI_DETECTION_CANCELLED_ON_LEAVE')); }; }, []);
+  const save = useAction(app); const detect = useAction(app, false); const service = new AiService(app.repository, app.space!.id);
+  return <section className="reading-width"><h1>{bi(app, 'AI，按需帮一点', 'A little help, when you want it')}</h1><p className="lede">{bi(app, '没有 AI 也能完成全部核心流程。这里连接你选择的兼容服务，发送前逐项确认；输出始终是待核对草稿。', 'Every core workflow works without AI. Connect your chosen compatible service, review what is sent, and check every draft before use.')}</p>
+    <form onSubmit={event => { event.preventDefault(); void save.execute(draft, async id => { await service.saveConfig(draft, id); if (credential) { await service.authorizeSessionCredential(draft, credential); setCredential(''); } setCredentialPresent(hasSessionCredential(app.space!, draft)); }); }}><fieldset disabled={save.busy} className="form-grid">
+      <Field label={bi(app, '服务地址（到 /v1，支持 CORS）', 'Service URL (through /v1, CORS required)')} full><input type="url" value={draft.endpoint} onChange={event => { setDraft(previous => ({ ...previous, endpoint: event.target.value })); save.reset(); }} placeholder="https://your-provider.example/v1" /></Field>
+      <Field label={bi(app, '模型标识', 'Model ID')} full><input value={draft.model} onChange={event => { setDraft(previous => ({ ...previous, model: event.target.value })); save.reset(); }} /></Field>
+      <Field label={bi(app, '本次会话密钥', 'Session credential')} full><input type="password" autoComplete="off" value={credential} onChange={event => setCredential(event.target.value)} /></Field><p className="muted full">{bi(app, '密钥只在当前页面会话内存中使用，不写入本机数据库或恢复包。刷新后需重新填写。', 'The credential is held only in page memory. It is excluded from the database and recovery packages. Re-enter it after reloading.')}</p><div className="full">{save.status}</div><button className="button primary" type="submit">{bi(app, '保存连接设置', 'Save connection settings')}</button></fieldset></form>
+    <p role="status">{credentialPresent && hasSessionCredential(app.space!, draft) ? bi(app, '会话密钥已绑定当前空间与服务', 'Session credential bound to this space and service') : bi(app, '未配置当前空间与服务的会话密钥', 'No session credential for this space and service')}</p><button type="button" className="text-button" onClick={() => { clearSessionCredential(); setCredentialPresent(false); }}>{bi(app, '清除会话密钥', 'Clear session credential')}</button>
+    <hr /><h2>{bi(app, '能力分别验证', 'Verify capabilities separately')}</h2><p className="muted">{bi(app, '检测会发送两条最小请求，可能产生费用。图片与音频未在本版启用。', 'Detection sends two minimal requests and may incur a charge. Image and audio input are not enabled in this release.')}</p>
+    <div className="form-actions"><button className="button secondary" disabled={detect.busy} onClick={() => { void detect.execute({ draft, detect: true }, async () => { const controller = new AbortController(); probe.current = controller; try { const result = await service.detectCapabilities(draft, controller.signal); if (mounted.current) setReport(result); } finally { if (probe.current === controller) probe.current = null; } }); }}>{bi(app, '检测文本与结构化能力', 'Test text and structured output')}</button><button className="text-button" onClick={() => probe.current?.abort(new Error('AI_DETECTION_CANCELLED'))}>{bi(app, '取消检测', 'Cancel detection')}</button></div>{detect.status}
+    <ul className="capability-list">{(['text', 'structured', 'image', 'audio'] as const).map(capability => <li key={capability} data-testid={`ai-capability-${capability}`}><strong>{capability}</strong> · {report?.[capability].status ?? 'unverified'}<p className="muted">{report?.[capability].detail ?? bi(app, '尚未验证，不代表支持。', 'Not tested; support is unverified.')}</p></li>)}</ul><p data-testid="ai-cost-unknown" className="notice">{bi(app, '费用未知：以服务商实际账单为准。', 'Cost unknown: check your provider’s actual billing.')}</p>
+  </section>;
+}

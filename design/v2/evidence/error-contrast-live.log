@@ -1,0 +1,15 @@
+[INFO] Connecting to app: desktop...
+[INFO] Connected.
+
+[1mpen.dev Interactive Shell[22m
+[2mFile: D:\workSpace\xdoli\shanjian\design\v2\shanjian-v2.pen[22m
+[2mType tool calls like: read_skill({ path: "pen-schema.md" })[22m
+[2mType save() to save, exit() to quit.[22m
+
+[36mpen[39m [2m>[22m {
+  "message": "OK\n\nGlobal variables (e.g. root) carry over to subsequent calls!\n\n## Print output\nERROR_FILL_UPDATED 0  \nSTAGE_OK error-contrast-live\n"
+}
+
+[32mSaved D:\workSpace\xdoli\shanjian\design\v2\shanjian-v2.pen[39m
+
+[2mGoodbye.[22m

@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test';
+test('keeps a read-only rule inspectable but prevents confirming its adaptation', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/welcome'); await page.getByRole('button', { name: '建立本地空间' }).click(); await expect(page.getByRole('status').filter({ hasText: '已存本机' })).toBeVisible();
+  await page.goto('/recipes/capture'); await page.getByLabel('原文', { exact: true }).fill('菜名：权限核对\n份数：1\n食材：\n糖 | 10 g | raw\n做法：\n核对后制作。'); await page.getByRole('button', { name: '保存材料并核对' }).click(); await page.getByRole('button', { name: '确认入库', exact: true }).click(); await expect(page).toHaveURL(/recipes\/version\?id=/); const versionUrl = page.url();
+  const pack = { stableId: 'read-only-browser', version: '1.0.0', source: 'Test preference', license: 'Test only', compatibility: 'shanjian-rules@1', permissions: ['read-recipe'], status: 'enabled', rules: [{ id: 'omit', condition: { field: 'ingredient.name', operator: 'contains', operand: '糖', sourceRef: 'Test preference' }, action: { operator: 'omit-ingredient', ingredientRef: '', operand: '' } }] };
+  await page.goto('/extensions'); await page.getByText('添加受控规则包', { exact: true }).click(); await page.getByLabel('规则 JSON', { exact: true }).fill(JSON.stringify(pack)); await page.getByRole('button', { name: '校验并保存规则包' }).click(); await expect(page.locator('.ledger-row')).toContainText('read-only-browser');
+  await page.goto(versionUrl); await page.getByRole('link', { name: /按我的规则适配/ }).click(); await expect(page.getByRole('alert')).toContainText('规则权限不足'); await expect(page.getByRole('alert')).toContainText('create-review-draft'); await expect(page.getByRole('button', { name: '确认差异并另存个人版' })).toBeDisabled();
+  await page.goto('/extensions'); await page.getByRole('button', { name: '停用', exact: true }).click(); await page.goto(versionUrl); await expect(page.getByRole('heading', { name: '权限核对', exact: true })).toBeVisible(); expect(errors).toEqual([]);
+});
+test('plans and locks one item, then checks controlled source module lifecycle', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/welcome'); await page.getByRole('button', { name: '建立本地空间' }).click(); await expect(page.getByRole('status').filter({ hasText: '已存本机' })).toBeVisible();
+  await page.goto('/recipes/capture'); await page.getByLabel('原文', { exact: true }).fill('菜名：家常豆腐\n份数：2\n时间：20\n食材：\n豆腐 | 400 g | raw\n做法：\n煎熟。'); await page.getByRole('button', { name: '保存材料并核对' }).click(); await page.getByRole('button', { name: '确认入库', exact: true }).click();
+  await page.getByRole('link', { name: '加入计划', exact: true }).click(); await page.getByLabel('日期', { exact: true }).fill('2026-12-02'); await page.getByRole('button', { name: '核对计划与采购影响' }).click(); await page.getByRole('button', { name: '保存这项计划' }).click();
+  const item = page.locator('.plan-item'); await expect(item.getByRole('heading', { name: '家常豆腐' })).toBeVisible(); await item.getByRole('button', { name: '锁定', exact: true }).click(); await expect(item.getByTestId('plan-lock-status')).toContainText('已锁定'); await expect(item.getByText('只换这一项 / 调整份量', { exact: true })).toHaveCount(0);
+  await item.getByRole('button', { name: '主动解锁' }).click(); await expect(item.getByTestId('plan-lock-status')).toContainText('未锁定'); await item.getByText('只换这一项 / 调整份量', { exact: true }).click(); await item.getByLabel('调整为几份').fill('2'); await expect(item.getByTestId('plan-diff-preview')).toContainText('家常豆腐'); await item.getByRole('button', { name: '确认替换', exact: true }).click(); await expect(item).toContainText('2 份');
+  await page.goto('/extensions'); await expect(page.getByTestId('module-source')).toContainText('shanjian.plain-text'); await page.getByRole('button', { name: '停用新文字任务' }).click(); await expect(page.getByTestId('module-disabled-impact')).toBeVisible();
+  await page.goto('/recipes'); await expect(page.getByRole('heading', { name: '家常豆腐' })).toBeVisible(); expect(errors).toEqual([]);
+});

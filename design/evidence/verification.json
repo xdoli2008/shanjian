@@ -1,0 +1,70 @@
+{
+  "verdict": "PASS",
+  "scope": "静态设计、页面覆盖、原生图层布局与导出一致性；不代表软件功能实现验收",
+  "functionalPages": 53,
+  "p0Pages": 43,
+  "p1Pages": 7,
+  "p2Pages": 3,
+  "desktopLayouts": 8,
+  "stateGroups": 8,
+  "canonicalExports": 69,
+  "narrowChecks": 8,
+  "nativeNodes": 4845,
+  "clippingIssues": 0,
+  "smallTextIssues": 0,
+  "featureRequirements": 17,
+  "acceptanceScenarios": 26,
+  "extraRequirements": [
+    "UX01"
+  ],
+  "researchProducts": 12,
+  "referenceImages": 8,
+  "colorChecks": [
+    {
+      "name": "正文",
+      "foreground": "#20392E",
+      "background": "#F3F6F2",
+      "ratio": 11.43,
+      "minimum": 4.5
+    },
+    {
+      "name": "辅助文字",
+      "foreground": "#586B5F",
+      "background": "#FFFFFF",
+      "ratio": 5.7,
+      "minimum": 4.5
+    },
+    {
+      "name": "浅色提示文字",
+      "foreground": "#586B5F",
+      "background": "#E5EEE5",
+      "ratio": 4.8,
+      "minimum": 4.5
+    },
+    {
+      "name": "主按钮",
+      "foreground": "#FFFFFF",
+      "background": "#335B46",
+      "ratio": 7.7,
+      "minimum": 4.5
+    },
+    {
+      "name": "错误说明",
+      "foreground": "#9B493D",
+      "background": "#FFF1EE",
+      "ratio": 5.59,
+      "minimum": 4.5
+    },
+    {
+      "name": "控件边界",
+      "foreground": "#788878",
+      "background": "#FFFFFF",
+      "ratio": 3.76,
+      "minimum": 3
+    }
+  ],
+  "penBytes": 1938539,
+  "galleryScriptSyntax": "PASS",
+  "galleryAssetLinks": "PASS",
+  "userObservedInPen": true
+}

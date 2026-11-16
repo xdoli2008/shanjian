@@ -1,0 +1,12 @@
+{
+  "name": "@shanjian/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./domain/*": "./src/domain/*.ts",
+    "./application/*": "./src/application/*.ts",
+    "./ports/*": "./src/ports/*.ts"
+  },
+  "scripts": { "check": "tsc --project tsconfig.json" }
+}

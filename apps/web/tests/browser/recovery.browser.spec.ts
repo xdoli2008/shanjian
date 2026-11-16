@@ -1,0 +1,22 @@
+import { expect, test } from '@playwright/test';
+test('downloads and restores a complete package with an attachment, then overwrites with a real pre-restore backup', async ({ page }, testInfo) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/welcome'); await page.getByLabel('本地空间名称').fill('恢复验收餐桌'); await page.getByRole('button', { name: '建立本地空间' }).click(); await expect(page.getByRole('status').filter({ hasText: '已存本机' })).toBeVisible();
+  await page.goto('/recipes/capture'); await page.getByLabel('原文', { exact: true }).fill('菜名：恢复后的原文\n份数：4\n食材：\n盐 | 适量 | unspecified\n做法：\n保留原始做法。'); await page.getByRole('button', { name: '保存材料并核对' }).click(); await page.getByRole('button', { name: '确认入库', exact: true }).click(); const originalHash = await page.locator('p.technical').filter({ hasText: 'SHA-256' }).innerText();
+  await page.goto('/recovery'); await page.getByText('本机附件库（可离线导出）', { exact: true }).click(); await page.getByLabel('选择有权保留的附件').setInputFiles({ name: 'bytes.txt', mimeType: 'text/plain', buffer: Buffer.from('原始附件字节') }); await page.getByRole('button', { name: '保存附件到本机库' }).click(); await expect(page.getByText(/bytes\.txt ·/)).toBeVisible();
+  const downloadPromise = page.waitForEvent('download'); await page.getByRole('button', { name: '导出完整恢复包', exact: true }).click(); const download = await downloadPromise; const path = testInfo.outputPath('complete-recovery.json'); await download.saveAs(path);
+  const file = page.getByLabel('完整恢复文件（UTF-8 JSON，最大 256 MiB）');
+  await file.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{"format":') });
+  await expect(page.getByRole('alert').filter({ hasText: 'RECOVERY_JSON_INVALID' })).toBeVisible();
+  await file.setInputFiles(path); await expect(page.getByTestId('recovery-preview')).toContainText('缺失引用 0');
+  await expect(page.getByRole('combobox', { name: '恢复方式', exact: true })).toHaveValue('new-space');
+  await page.getByLabel('已核对范围、重复项和恢复方式。').check(); await page.getByRole('button', { name: '确认执行恢复' }).click();
+  await expect(page.getByTestId('recovery-result')).toContainText('恢复已提交'); await expect(page.locator('.topbar-space')).toHaveText('恢复验收餐桌 · restored');
+  await page.goto('/recipes'); await page.getByRole('link', { name: '恢复后的原文', exact: true }).click();
+  await expect(page.locator('p.technical').filter({ hasText: 'SHA-256' })).toHaveText(originalHash);
+  await page.goto('/recovery'); await page.getByLabel('完整恢复文件（UTF-8 JSON，最大 256 MiB）').setInputFiles(path); await expect(page.getByTestId('recovery-preview')).toBeVisible();
+  await page.getByRole('combobox', { name: '恢复方式', exact: true }).selectOption('overwrite');
+  await page.getByRole('button', { name: '预览目标与重复项' }).click(); await page.getByLabel('已核对目标，明确覆盖并保留恢复前快照。').check();
+  await page.getByRole('button', { name: '确认执行恢复' }).click(); await expect(page.getByTestId('recovery-result')).toContainText('恢复已提交');
+  await expect(page.getByRole('button', { name: '下载此快照' })).toHaveCount(1); expect(errors).toEqual([]);
+});

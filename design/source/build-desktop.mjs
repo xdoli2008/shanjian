@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {desktopScreens,references} from './catalog.mjs';
+import {bootstrap} from './build-stages.mjs';
+const dir=path.dirname(fileURLToPath(import.meta.url));
+const desktop=fs.readFileSync(path.join(dir,'desktop.js'),'utf8');
+let code=bootstrap+'\n'+desktop+'\n'+desktopScreens.map((s,i)=>`if(screenMap.${s.id})throw new Error('Duplicate ${s.id}');ui.desktop(${JSON.stringify(s)},${i});`).join('\n');
+code+=`\nconst board=Insert(document,{type:'frame',name:'01 · 竞品与视觉研究',x:2100,y:0,width:3200,height:'fit_content',layout:'vertical',padding:36,gap:24,fill:'$surface',placeholder:true});ui.t(board,'研究标题','从好的日常工具里，找到膳笺的样子',38,'$ink','600',{fontFamily:'$serif'});ui.t(board,'研究范围','12 个产品 · 8 张官方产品图（含界面与宣传图） · 2026 年 11 月 15 日 · 研究观察，不代表部署实测',15,'$muted');`;
+const boardRefs=references.map(r=>({name:r[0],url:r[1],kind:r[2],seen:r[3],decision:r[4],file:r[5]}));
+code+=`\nconst refs=${JSON.stringify(boardRefs)};for(let row=0;row<3;row++){const r=ui.f(board,'研究行 '+row,{layout:'horizontal',gap:20});for(const item of refs.slice(row*4,row*4+4)){const c=ui.f(r,'参考 · '+item.name,{height:420,padding:18,gap:12,fill:'$canvas',cornerRadius:12,stroke:'$line',strokeWidth:1});ui.t(c,'产品名称',item.name,22,'$primary','600');if(item.file)Insert(c,{type:'rectangle',name:'官方产品参考图',width:'fill_container',height:174,fill:{type:'image',url:'./references/'+item.file,mode:'contain'}});else ui.t(c,'研究类别',item.kind,24,'$primary','500',{fontFamily:'$serif'});ui.t(c,'观察对象',item.seen,14,'$ink','500');ui.t(c,'设计取舍',item.decision,13,'$muted');ui.t(c,'官方来源',item.url,12,'$primary','400',{href:item.url});}}Update(board,{placeholder:false});`;
+fs.writeFileSync(path.join(dir,'generated/desktop.js'),code);
+console.log('Desktop and reference board scripts generated.');

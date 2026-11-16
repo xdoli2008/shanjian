@@ -1,0 +1,15 @@
+[INFO] Connecting to app: desktop...
+[INFO] Connected.
+
+[1mpen.dev Interactive Shell[22m
+[2mFile: D:\workSpace\xdoli\shanjian\design\v2\shanjian-v2.pen[22m
+[2mType tool calls like: read_skill({ path: "pen-schema.md" })[22m
+[2mType save() to save, exit() to quit.[22m
+
+[36mpen[39m [2m>[22m {
+  "message": "OK\n\nGlobal variables (e.g. photoFills) carry over to subsequent calls!\n\n## Created nodes by name\nIds are strings - quote them when used in code. Entries marked `(= variable)` are also held by that global variable, usable directly in later calls:\n```\n\"F10 · 发现适合自己的扩展 · 餐桌日刊\": \"C5ih5\"\n\"系统安全区\": \"m7gWeG\"\n\"时间\": \"n8PM9a\"\n\"网络\": \"VWZsL\"\n\"电量\": \"w9fBR\"\n\"刊头导航\": \"Hnsmi\"\n\"刊头标识\": \"k9Mvzd\"\n\"栏目\": \"EX2dm\"\n\"个人入口\": \"FBCH3\"\n\"页面正文\": \"aMREm\"\n\"页面标题\": \"qJDxq\"\n\"搜索框\": \"vgbLg\"\n\"搜索\": \"KOrDt\"\n\"搜索提示\": \"ZNx9D\"\n\"筛选 · 分类\": \"Q2o9E\"\n\"章节 · 分类\": \"FFb56\"\n\"章节标题\": \"pjtwr\"\n\"筛选行\": \"HTGdI\"\n\"选项 · 规则包\": \"DeGNa\"\n\"选项名称\": \"yHlhg\"\n\"选项 · 来源导入\": \"oIBm9\"\n\"选项名称\": \"t54B12\"\n\"选项 · 食材数据\": \"MFoLx\"\n\"选项名称\": \"N9tqz6\"\n\"选项 · 外部连接\": \"M7000A\"\n\"选项名称\": \"qG0eU\"\n\"列表 · 可查看的扩展\": \"I6q5gu\"\n\"章节 · 可查看的扩展\": \"GwT1G\"\n\"章节标题\": \"R65zY\"\n\"条目 · 素食偏好规则包\": \"wAN1X\"\n\"条目内容\": \"spmhl\"\n\"名称\": \"DM8ed\"\n\"说明\": \"qeE4h\"\n\"进入条目\": \"XSKzH\"\n\"条目 · 菜谱来源连接器\": \"jYGlB\"\n\"条目内容\": \"u82Rv\"\n\"名称\": \"CrgSF\"\n\"说明\": \"zlawR\"\n\"进入条目\": \"w941T\"\n\"边注 · 社区提交不等于专业审定\": \"Chefu\"\n\"边注符号\": \"SwjSG\"\n\"边注文字\": \"LTn6p\"\n\"边注标题\": \"OswFq\"\n\"边注正文\": \"fDffQ\"\n\"页面动作\": \"T2JnK\"\n\"操作 · 查看扩展详情\": \"wWGbi\"\n\"操作 · 查看兼容说明\": \"J5ldN\"\n```\n\n## Print output\nSTAGE_OK mobile-07-live\n"
+}
+
+[32mSaved D:\workSpace\xdoli\shanjian\design\v2\shanjian-v2.pen[39m
+
+[2mGoodbye.[22m
