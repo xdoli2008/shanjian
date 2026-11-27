@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 360, height: 800 }, timezoneId: 'Asia/Shanghai' });
 
-test('opens health from mobile navigation and switches week, month and daily metrics', async ({ page }) => {
+test('opens health from mobile navigation and switches between day, week and month', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '建立本地空间' }).click();
   const health = page.locator('.bottom-nav').getByRole('link', { name: '健康', exact: true });
@@ -40,6 +40,22 @@ test('opens health from mobile navigation and switches week, month and daily met
   await expect(values).toContainText('108 mg/dL');
   await expect(page.locator('.trend-mark')).toHaveCount(2);
 
+  await page.getByRole('button', { name: '按日' }).click();
+  await expect(values.locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('.trend-dates')).toContainText('12:00');
+  const positions = await page.locator('.trend-mark').evaluateAll(dots => dots.map(dot => (dot as HTMLElement).style.left));
+  expect(positions).toEqual(['31.25%', '56.25%']);
+  await expect(page.getByRole('button', { name: '后一天' })).toBeDisabled();
+  await page.getByRole('button', { name: '前一天' }).click();
+  await expect(page.getByText('当天暂无可显示的数据。')).toBeVisible();
+  await expect(values).not.toContainText('5.2 mmol/L');
+  await page.getByRole('button', { name: '后一天' }).click();
+  await expect(values).toContainText('5.2 mmol/L');
+  for (const [metric, text] of [['体重', '70 kg'], ['热量摄入', '1,600 kcal'], ['净消耗', /\+.* kcal/], ['运动时长', '30 min']] as const) {
+    await page.getByRole('button', { name: metric, exact: true }).click();
+    await expect(values).toContainText(text);
+  }
+
   await page.getByRole('button', { name: '按月' }).click();
   await expect(values.locator('tbody tr')).toHaveCount(Number(recordedDate.slice(-2)));
   await page.getByRole('button', { name: '体重', exact: true }).click();
@@ -57,7 +73,9 @@ test('opens health from mobile navigation and switches week, month and daily met
   await page.getByRole('button', { name: '回到本月' }).click();
   await expect(values).toContainText('30 min');
   await page.getByLabel('界面语言').selectOption('en');
+  await page.goto(`/health/trends?date=${recordedDate}&period=day`);
   await expect(page.getByRole('heading', { name: 'Health trends' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Day', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await page.locator('.workspace').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   await page.locator(`time[datetime="${recordedDate}"]`).click();
   await expect(page.getByLabel('Journal date')).toHaveValue(recordedDate);

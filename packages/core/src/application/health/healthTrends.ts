@@ -2,7 +2,7 @@ import { addDays } from '../../domain/derive';
 import type { GlucoseReading } from '../../domain/health';
 import { summarizeHealthDay } from './healthService';
 
-export type HealthPeriod = 'week' | 'month';
+export type HealthPeriod = 'day' | 'week' | 'month';
 export interface ValueRange { lower: number; upper: number }
 
 export interface HealthTrendDay {
@@ -15,6 +15,7 @@ export interface HealthTrendDay {
 }
 
 export function healthPeriodBounds(anchor: string, period: HealthPeriod) {
+  if (period === 'day') return { start: anchor, end: anchor };
   const date = new Date(`${anchor}T12:00:00Z`);
   if (period === 'week') {
     const start = addDays(anchor, -((date.getUTCDay() + 6) % 7));

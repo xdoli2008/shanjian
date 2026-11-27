@@ -42,7 +42,8 @@ it('keeps a signed net range and uses age on the date of the record', () => {
   expect(netEnergy(1500, estimate, false)).toBeNull();
 });
 
-it('uses Monday-start weeks, calendar months and a common glucose plotting unit', () => {
+it('uses single days, Monday-start weeks, calendar months and a common glucose plotting unit', () => {
+  expect(healthPeriodBounds('2026-01-01', 'day')).toEqual({ start: '2026-01-01', end: '2026-01-01' });
   expect(healthPeriodBounds('2026-01-01', 'week')).toEqual({ start: '2025-12-29', end: '2026-01-04' });
   expect(healthPeriodBounds('2024-02-29', 'month')).toEqual({ start: '2024-02-01', end: '2024-02-29' });
   expect(healthPeriodBounds('2026-12-31', 'month')).toEqual({ start: '2026-12-01', end: '2026-12-31' });
