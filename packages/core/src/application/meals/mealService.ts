@@ -7,7 +7,7 @@ import type { PlanEntry } from '../../domain/planning';
 import { isKnown, isQuantity, servingUnits } from '../../domain/quantity';
 import type { CookingBatch } from '../../domain/cooking';
 import type { DateRange, MealAudit, MealInput, MealItem, MealRecord, RecipeStats } from '../../domain/meal';
-import { isValidMeal } from '../../domain/meal';
+import { isValidMeal, mealNutritionBases } from '../../domain/meal';
 import type { Repository } from '@shanjian/core/ports/repository';
 import { factPlan, idResult } from '../factPlan';
 import { mutationRevisionKey } from '@shanjian/core/ports/mutation';
@@ -20,7 +20,7 @@ export function isMealItem(value: unknown): value is MealItem {
   return isObject(value) && typeof value.id === 'string' && typeof value.name === 'string' && ['recipe', 'simple', 'eating-out', 'leftover'].some(kind => kind === value.itemKind) && isQuantity(value.servings)
     && (value.versionRef === null || isObject(value.versionRef) && typeof value.versionRef.recipeId === 'string' && typeof value.versionRef.versionId === 'string' && typeof value.versionRef.contentHash === 'string')
     && (value.batchId === null || typeof value.batchId === 'string') && (value.planEntryId === null || typeof value.planEntryId === 'string') && ['recipe', 'manual', 'unknown'].some(mode => mode === value.nutritionMode)
-    && isObject(value.nutrition) && Object.values(value.nutrition).every(isQuantity) && (value.nutritionBasis === 'portion' || value.nutritionBasis === 'total') && typeof value.nutritionSource === 'string';
+    && isObject(value.nutrition) && Object.values(value.nutrition).every(isQuantity) && mealNutritionBases.some(basis => basis === value.nutritionBasis) && typeof value.nutritionSource === 'string';
 }
 export function isMealRecord(value: unknown): value is MealRecord {
   return isRevisionedRecord(value) && value.kind === 'mealRecord' && isObject(value) && typeof value.date === 'string' && isIsoDate(value.date) && typeof value.eatenAt === 'string' && Number.isFinite(Date.parse(value.eatenAt))

@@ -102,6 +102,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .toolbar .field:first-child { flex: 1; min-width: 220px; }
 .check-row { display: flex; gap: 12px; align-items: center; min-height: 48px; font-size: 14px; }
 .quantity-input { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 8px; font-weight: 400; }
+.quantity-input.fixed-unit { grid-template-columns: minmax(0, 1fr); }
 .quantity-input > span { grid-column: 1 / -1; }
 .ingredient-edit { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 1.4fr) 110px 44px; gap: 16px; align-items: start; border-top: 1px solid var(--line); padding: 20px 0; }
 .icon-button { display: inline-grid; place-items: center; min-width: 44px; height: 48px; color: var(--ink); border: 1px solid var(--line); background: var(--canvas); }

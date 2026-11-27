@@ -1,6 +1,7 @@
 import type { AttachmentRef, ImmutableRecipeVersionRef, QuantityState, RevisionedRecord } from './types';
 import type { MealSlot, PlanItemKind } from './planning';
-export interface MealItem { id: string; itemKind: PlanItemKind; name: string; versionRef: ImmutableRecipeVersionRef | null; batchId: string | null; planEntryId: string | null; servings: QuantityState; nutritionMode: 'recipe' | 'manual' | 'unknown'; nutrition: Record<string, QuantityState>; nutritionBasis: 'portion' | 'total'; nutritionSource: string }
+export const mealNutritionBases = ['portion', 'total', 'per-100g', 'per-100ml'] as const;
+export interface MealItem { id: string; itemKind: PlanItemKind; name: string; versionRef: ImmutableRecipeVersionRef | null; batchId: string | null; planEntryId: string | null; servings: QuantityState; nutritionMode: 'recipe' | 'manual' | 'unknown'; nutrition: Record<string, QuantityState>; nutritionBasis: typeof mealNutritionBases[number]; nutritionSource: string }
 export interface MealInput { date: string; eatenAt: string; timezone: string; slot: MealSlot; items: MealItem[]; originalNote: string; rating: number | null; attachments: AttachmentRef[]; manualDateConfirmed: boolean; duplicateAcknowledged: boolean }
 export interface MealRecord extends RevisionedRecord, MealInput { kind: 'mealRecord'; status: 'confirmed' | 'revoked'; revokedAt: string | null; goalSnapshotId: string | null; revisionCount: number }
 export interface MealAudit extends RevisionedRecord { kind: 'mealRevisionAudit' | 'mealRevokeAudit'; mealId: string; before: MealRecord; after: MealRecord; reason: string }

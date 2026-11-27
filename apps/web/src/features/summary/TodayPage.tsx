@@ -31,4 +31,13 @@ export function TodayPage({ app, facts }: { app: AppContext; facts: Facts }) {
       <p className="source-note muted">{bi(app, '计划不是实际。部分估算不代表全天满足目标；范围也不是医学置信区间。', 'Plans are not actuals. Partial estimates do not establish full-day adequacy. Ranges are not medical confidence intervals.')}</p><div className="form-actions"><button className="text-button" onClick={() => setDetail(!detail)}>{bi(app, '展开来源与目标快照', 'Show sources and goal snapshots')}</button><Link app={app} to="/stats">{bi(app, '查看做过与吃过统计', 'View cooking and eating statistics')} →</Link></div>{detail && <div className="notice"><p>{summary.goalSource ?? bi(app, '未设置参考目标', 'No reference goal')}</p><ul>{summary.historicalGoalSnapshotIds.map(id => <li className="technical" key={id}>{id}</li>)}</ul><ul>{summary.missingReasons.map(reason => <li key={reason}>{reason}</li>)}</ul><Link app={app} to="/goals">{bi(app, '查看目标历史', 'View goal history')}</Link></div>}
     </aside></section>;
 }
-export function SummaryDatePicker({ app, date, onChange }: { app: AppContext; date: string; onChange: (date: string) => void }) { return <div className="summary-date-filter"><Field label={bi(app, '查看餐笺日期', 'Journal date')}><input type="date" value={date} onChange={event => onChange(event.target.value || localDate(app.profile!.timezone))} /></Field><Link app={app} to="/meals">{bi(app, '全部用餐记录', 'All meal records')}</Link></div>; }
+export function SummaryDatePicker({ app, date, onChange }: { app: AppContext; date: string; onChange: (date: string) => void }) {
+  return <div className="summary-date-filter">
+    <Field label={bi(app, '查看餐笺日期', 'Journal date')}><input type="date" value={date}
+      onChange={event => onChange(event.target.value || localDate(app.profile!.timezone))} /></Field>
+    <div className="summary-date-links">
+      {app.path !== '/adjust' && <Link app={app} to={`/health?date=${date}`}>{bi(app, '打开健康记录', 'Open health journal')}</Link>}
+      <Link app={app} to="/meals">{bi(app, '全部用餐记录', 'All meal records')}</Link>
+    </div>
+  </div>;
+}

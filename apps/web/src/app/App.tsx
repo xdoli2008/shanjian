@@ -102,7 +102,7 @@ export function App({ repository }: { repository: Repository }) {
   const url = new URL(location, window.location.origin);
   const app: AppContext = { ...data, locale, repository, path: url.pathname, query: url.searchParams,
     navigate, reload: refresh, changeTick, drafts: drafts.current };
-  const active = (path: string) => path === '/' ? ['/', '/today', '/adjust', '/meals', '/stats', '/cook'].some(value => url.pathname === value || value !== '/' && url.pathname.startsWith(value + '/')) : url.pathname === path || url.pathname.startsWith(path + '/');
+  const active = (path: string) => path === '/' ? ['/', '/today', '/adjust', '/meals', '/stats', '/cook', '/health'].some(value => url.pathname === value || value !== '/' && url.pathname.startsWith(value + '/')) : url.pathname === path || url.pathname.startsWith(path + '/');
   const route = createAppRouter(url.pathname);
   const Page = !data.space || !data.profile ? ProfileRoute : route.component;
   const showSettings = settingsLinks.some(link => active(link.path)) || active('/welcome');

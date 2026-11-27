@@ -1,7 +1,7 @@
 import type { QuantityState } from './types';
 import type { RecipeVersion } from './recipe';
 import type { MealItem } from './meal';
-import { isKnown, knownQuantity, sumQuantities } from './quantity';
+import { isKnown, knownQuantity, scaleQuantity, sumQuantities } from './quantity';
 export const metricUnits: Record<string, string> = { energy: 'kcal', protein: 'g', fat: 'g', carbohydrate: 'g', sodium: 'mg', vegetable: 'g', fiber: 'g' };
 export function multiplyQuantity(quantity: QuantityState, factor: QuantityState, divisor = 1): QuantityState {
   if (!Number.isFinite(divisor) || divisor <= 0) return { kind: 'insufficient-data', unit: quantity.unit, missingReasons: ['base-servings-unknown'] };
@@ -19,6 +19,14 @@ export function combineEstimates(values: readonly QuantityState[], unit: string)
   return { value: missingReasons.length ? { kind: 'insufficient-data', unit, missingReasons: [...new Set(missingReasons)] } : sumQuantities(values, unit), knownPart,
     status: missingReasons.length ? knownPart ? 'partial' : 'unknown' : 'complete', missingReasons: [...new Set(missingReasons)] };
 }
+export function combineParts(parts: readonly Estimate[], unit: string): Estimate {
+  if (!parts.length) return combineEstimates([], unit);
+  const base = combineEstimates(parts.map(part => part.value), unit);
+  const known = parts.flatMap(part => part.knownPart ? [part.knownPart] : []);
+  return { ...base, knownPart: known.length ? combineEstimates(known, unit).value : null,
+    status: base.status === 'complete' ? 'complete' : known.length ? 'partial' : 'unknown' };
+}
+
 export function recipeMetric(version: RecipeVersion, servings: QuantityState, metric: string, unit: string): Estimate {
   if (isKnown(servings) && servings.value === 0) return combineEstimates([knownQuantity(0, unit)], unit);
   if (version.servings.kind !== 'known' || !version.ingredients.length) return combineEstimates([{ kind: 'insufficient-data', unit, missingReasons: [version.servings.kind !== 'known' ? 'base-servings-unknown' : 'ingredients-unrecorded'] }], unit);
@@ -31,5 +39,15 @@ export function mealItemMetric(item: MealItem, versions: RecipeVersion[], metric
     return version ? recipeMetric(version, item.servings, metric, unit) : combineEstimates([{ kind: 'insufficient-data', unit, missingReasons: ['recipe-version-missing'] }], unit);
   }
   const value = item.nutritionMode === 'manual' ? item.nutrition[metric] ?? { kind: 'not-recorded' as const, unit } : { kind: 'insufficient-data' as const, unit, missingReasons: ['nutrition-unquantified'] };
-  return combineEstimates([item.nutritionMode === 'manual' && item.nutritionBasis === 'portion' ? multiplyQuantity(value, item.servings) : value], unit);
+  if (item.nutritionMode !== 'manual' || item.nutritionBasis === 'total') return combineEstimates([value], unit);
+  if (item.nutritionBasis === 'portion') return combineEstimates([multiplyQuantity(value, item.servings)], unit);
+  const factor = nutritionLabelFactor(item.nutritionBasis, item.servings.unit);
+  return combineEstimates([factor === null ? { kind: 'insufficient-data', unit, missingReasons: ['nutrition-label-unit-mismatch'] }
+    : multiplyQuantity(value, scaleQuantity(item.servings, factor), 100)], unit);
+}
+
+export function nutritionLabelFactor(basis: 'per-100g' | 'per-100ml', unit: string): number | null {
+  const normalized = unit.trim().toLowerCase();
+  if (basis === 'per-100g') return ['g', '克'].includes(normalized) ? 1 : ['kg', '千克', '公斤'].includes(normalized) ? 1000 : null;
+  return ['ml', '毫升'].includes(normalized) ? 1 : ['l', '升'].includes(normalized) ? 1000 : null;
 }

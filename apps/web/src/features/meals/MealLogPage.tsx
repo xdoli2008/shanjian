@@ -7,9 +7,9 @@ import type { PlanEntry } from '@shanjian/core/domain/planning';
 import { mealSlots } from '@shanjian/core/domain/planning';
 import type { CookingBatch } from '@shanjian/core/domain/cooking';
 import { newId } from '@shanjian/core/domain/ids';
-import { localDate } from '@shanjian/core/domain/derive';
+import { isIsoDate, localDate } from '@shanjian/core/domain/derive';
 import { knownQuantity } from '@shanjian/core/domain/quantity';
-import { metricUnits } from '@shanjian/core/domain/nutrition';
+import { metricUnits, nutritionLabelFactor } from '@shanjian/core/domain/nutrition';
 import type { RecipeCatalog } from '@shanjian/core/application/recipes/recipeService';
 import { MealService } from '@shanjian/core/application/meals/mealService';
 import type { MealFormDraft } from '@shanjian/core/application/meals/mealService';
@@ -25,7 +25,10 @@ export function mealFromContext(app: AppContext, catalog: RecipeCatalog, plans: 
   const items: MealItem[] = selected ? plans.filter(entry => entry.date === selected.date && entry.slot === selected.slot && entry.status === 'planned').map(entry => {
     const linkedBatch = batches.find(item => item.id === entry.batchId); return { ...emptyMealItem(), itemKind: entry.itemKind, name: entry.name, versionRef: entry.versionRef ?? linkedBatch?.versionRef ?? null, batchId: entry.batchId, planEntryId: entry.id, servings: knownQuantity(entry.servings, 'serving'), nutritionMode: entry.versionRef || linkedBatch ? 'recipe' : 'unknown' };
   }) : batch ? [{ ...emptyMealItem(), itemKind: 'leftover', name: catalog.versions.find(version => version.id === batch.versionRef.versionId)?.name ?? '', versionRef: batch.versionRef, batchId: batch.id, servings: knownQuantity(1, 'serving'), nutritionMode: 'recipe' }] : [emptyMealItem()];
-  return { date: selected?.date ?? localDate(app.profile!.timezone), eatenAt: new Date().toISOString(), timezone: app.profile!.timezone, slot: selected?.slot ?? 'lunch', items, originalNote: '', rating: null, attachments: [], manualDateConfirmed: false, duplicateAcknowledged: false };
+  const requestedDate = app.query.get('date');
+  const date = selected?.date ?? (requestedDate && isIsoDate(requestedDate) ? requestedDate : localDate(app.profile!.timezone));
+  const slot = selected?.slot ?? mealSlots.find(value => value === app.query.get('slot')) ?? 'lunch';
+  return { date, eatenAt: new Date().toISOString(), timezone: app.profile!.timezone, slot, items, originalNote: '', rating: null, attachments: [], manualDateConfirmed: false, duplicateAcknowledged: false };
 }
 const deviceDateTime = (instant: string): string => { const date = new Date(instant); return new Date(date.valueOf() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 export function MealEditor({ app, initial, existing, savedDraft, recent, catalog, batches }: { app: AppContext; initial: MealInput; existing?: MealRecord; savedDraft?: MealFormDraft; recent: MealRecord[]; catalog: RecipeCatalog; batches: CookingBatch[] }) {
@@ -36,10 +39,12 @@ export function MealEditor({ app, initial, existing, savedDraft, recent, catalog
   const duplicates = draft.items.flatMap(item => item.versionRef ? [item.versionRef.recipeId] : []); const hasDuplicates = new Set(duplicates).size !== duplicates.length;
   const naturalDate = Number.isFinite(Date.parse(draft.occurredLocal)) ? localDate(draft.timezone, new Date(draft.occurredLocal)) : null;
   const readInput = (): MealInput => ({ date: draft.date, eatenAt: new Date(draft.occurredLocal).toISOString(), timezone: draft.timezone, slot: draft.slot, items: draft.items, originalNote: draft.originalNote, rating: draft.rating, attachments: draft.attachments, manualDateConfirmed: draft.manualDateConfirmed, duplicateAcknowledged: draft.duplicateAcknowledged });
-  return <section className="reading-width"><Link app={app} to="/meals">← {bi(app, '用餐记录', 'Meal log')}</Link><h1>{existing ? bi(app, '修订这一餐', 'Revise this meal') : bi(app, '记下这一餐', 'A note for this meal')}</h1><p className="lede">{bi(app, '只有确认后才计入实际。计划和制作记录各自保留；不知道的份量与营养可以保持未知。', 'Only confirmed records count as actual eating. Plans and cooking stay separate. Unknown portions and nutrition can remain unknown.')}</p>
+  const fromHealth = app.query.get('from') === 'health';
+  const returnTo = fromHealth ? `/health?date=${encodeURIComponent(draft.date)}` : '/meals';
+  return <section className="reading-width"><Link app={app} to={returnTo}>← {fromHealth ? bi(app, '每日健康记录', 'Daily health journal') : bi(app, '用餐记录', 'Meal log')}</Link><h1>{existing ? bi(app, '修订这一餐', 'Revise this meal') : bi(app, '记下这一餐', 'A note for this meal')}</h1><p className="lede">{bi(app, '只有确认后才计入实际。计划和制作记录各自保留；不知道的份量与营养可以保持未知。', 'Only confirmed records count as actual eating. Plans and cooking stay separate. Unknown portions and nutrition can remain unknown.')}</p>
     <form onSubmit={event => { event.preventDefault(); void action.execute(draft, async id => {
       const input = readInput();
-      const service = new MealService(app.repository, app.space!.id); if (existing) await service.reviseMeal(existing.id, input, draft.baseRevision!, id); else await service.recordMeal(input, id, draft.savedDraftRevision > 0 ? { draftId: draft.draftId, expectedDraftRevision: draft.savedDraftRevision } : null); app.drafts.delete(`${draftScope(app)}:meal-form:${existing?.id ?? app.query.toString()}`); app.navigate('/');
+      const service = new MealService(app.repository, app.space!.id); if (existing) await service.reviseMeal(existing.id, input, draft.baseRevision!, id); else await service.recordMeal(input, id, draft.savedDraftRevision > 0 ? { draftId: draft.draftId, expectedDraftRevision: draft.savedDraftRevision } : null); app.drafts.delete(`${draftScope(app)}:meal-form:${existing?.id ?? app.query.toString()}`); app.navigate(fromHealth ? returnTo : '/');
     }); }}><fieldset className="form-grid" disabled={action.busy || attachmentBusy}>
       {!existing && recent.some(isValidMeal) && <Field label={bi(app, '从最近一餐带入食物（替换当前食物）', 'Use foods from a recent meal (replaces current foods)')} full><select value="" onChange={event => { const meal = recent.find(value => value.id === event.target.value); if (meal) update({ items: meal.items.map(item => ({ ...structuredClone(item), id: newId(), batchId: null, planEntryId: null, itemKind: item.itemKind === 'leftover' ? item.versionRef ? 'recipe' : 'simple' : item.itemKind })), duplicateAcknowledged: false }); }}><option value="">{bi(app, '选择最近记录', 'Choose a recent record')}</option>{recent.filter(isValidMeal).sort((a, b) => b.eatenAt.localeCompare(a.eatenAt)).slice(0, 20).map(meal => <option value={meal.id} key={meal.id}>{meal.date} · {slotText(app, meal.slot)} · {meal.items.map(item => item.name).join(' / ')}</option>)}</select></Field>}
       <Field label={bi(app, '归属日期', 'Meal date')}><input type="date" value={draft.date} onChange={event => update({ date: event.target.value })} /></Field><Field label={bi(app, '餐次', 'Meal')}><select value={draft.slot} onChange={event => update({ slot: event.target.value as MealInput['slot'] })}>{mealSlots.map(slot => <option key={slot} value={slot}>{slotText(app, slot)}</option>)}</select></Field><Field label={bi(app, '发生时刻（设备时区）', 'Time eaten (device timezone)')} full><input type="datetime-local" value={draft.occurredLocal} onChange={event => update({ occurredLocal: event.target.value })} /></Field><p className="muted full">{draft.timezone} · {bi(app, '按档案时区的自然日', 'Calendar day in your profile timezone')}: {naturalDate ?? bi(app, '时间格式有误', 'Invalid time')}</p>
@@ -49,8 +54,43 @@ export function MealEditor({ app, initial, existing, savedDraft, recent, catalog
         {(item.itemKind === 'leftover' || item.itemKind === 'recipe') && <Field label={bi(app, '关联制作批次（可不选）', 'Linked cooking batch (optional)')} full><select value={item.batchId ?? ''} onChange={event => { const batch = batches.find(value => value.id === event.target.value); updateItem(item.id, batch ? { batchId: batch.id, versionRef: batch.versionRef, name: catalog.versions.find(version => version.id === batch.versionRef.versionId)?.name ?? item.name, nutritionMode: 'recipe' } : { batchId: null }); }}><option value="">{bi(app, '不关联批次', 'No batch')}</option>{batches.filter(batch => batch.remainingServings > 0 || batch.id === item.batchId).map(batch => <option key={batch.id} value={batch.id}>{catalog.versions.find(version => version.id === batch.versionRef.versionId)?.name} · {batch.date} · {batch.remainingServings} {bi(app, '份剩余', 'servings left')}</option>)}</select></Field>}
         <Field label={bi(app, '食物名称', 'Food name')}><input value={item.name} onChange={event => updateItem(item.id, { name: event.target.value })} /></Field><Field label={bi(app, '实际吃的数量', 'Amount actually eaten')}><QuantityInput app={app} label={`${bi(app, '实际吃的数量', 'Amount actually eaten')} ${index + 1}`} value={item.servings} onChange={servings => updateItem(item.id, { servings })} /></Field>
         {item.planEntryId && <p className="muted full">{bi(app, '关联原计划，实际份量可不同；原计划仍可追溯。', 'Linked to the original plan. Actual portions may differ; the plan remains traceable.')}</p>}
-        <Field label={bi(app, '营养估算口径', 'Nutrition estimate method')} full><select value={item.nutritionMode} onChange={event => updateItem(item.id, { nutritionMode: event.target.value as MealItem['nutritionMode'] })}><option value="unknown">{bi(app, '未知，只记录吃过', 'Unknown; record the event only')}</option>{item.versionRef && <option value="recipe">{bi(app, '按核对菜谱与实际份数', 'Verified recipe and actual servings')}</option>}<option value="manual">{bi(app, '手动填写有来源的估计', 'Manual estimate with a source')}</option></select></Field>
-        {item.nutritionMode === 'manual' && <><Field label={bi(app, '填写的是', 'Values describe')}><select value={item.nutritionBasis} onChange={event => updateItem(item.id, { nutritionBasis: event.target.value as MealItem['nutritionBasis'] })}><option value="total">{bi(app, '本次实际食用的总量', 'Total actually eaten')}</option><option value="portion">{bi(app, '每 1 个记录单位', 'Per one recorded unit')}</option></select></Field><Field label={bi(app, '估算来源', 'Estimate source')}><input value={item.nutritionSource} onChange={event => updateItem(item.id, { nutritionSource: event.target.value })} /></Field>{Object.entries(metricUnits).map(([metric, unit]) => <Field label={metric} key={metric}><QuantityInput app={app} label={`${index + 1} ${metric}`} value={item.nutrition[metric] ?? { kind: 'not-recorded', unit }} onChange={quantity => updateItem(item.id, { nutrition: { ...item.nutrition, [metric]: quantity } })} /></Field>)}</>}
+        <Field label={bi(app, '热量和营养来源', 'Calorie and nutrition source')} full>
+          <select value={item.nutritionMode} onChange={event => updateItem(item.id, { nutritionMode: event.target.value as MealItem['nutritionMode'] })}>
+            <option value="unknown">{bi(app, '未知，只记录吃过', 'Unknown; record the event only')}</option>
+            {item.versionRef && <option value="recipe">{bi(app, '按核对菜谱与实际份数', 'Verified recipe and actual servings')}</option>}
+            <option value="manual">{bi(app, '填写包装标示或其他来源', 'Enter a package label or other source')}</option>
+          </select>
+        </Field>
+        {item.nutritionMode === 'manual' && <>
+          <Field label={bi(app, '填写的是', 'Values describe')}>
+            <select value={item.nutritionBasis} onChange={event => updateItem(item.id, { nutritionBasis: event.target.value as MealItem['nutritionBasis'] })}>
+              <option value="total">{bi(app, '本次实际食用的总量', 'Total actually eaten')}</option>
+              <option value="portion">{bi(app, '每 1 个记录单位', 'Per one recorded unit')}</option>
+              <option value="per-100g">{bi(app, '每 100 克', 'Per 100 g')}</option>
+              <option value="per-100ml">{bi(app, '每 100 毫升', 'Per 100 mL')}</option>
+            </select>
+          </Field>
+          <Field label={bi(app, '估算来源', 'Estimate source')}><input value={item.nutritionSource} placeholder={bi(app, '例如包装营养表', 'For example, the package label')}
+            onChange={event => updateItem(item.id, { nutritionSource: event.target.value })} /></Field>
+          {(item.nutritionBasis === 'per-100g' || item.nutritionBasis === 'per-100ml') && nutritionLabelFactor(item.nutritionBasis, item.servings.unit) === null &&
+            <p className="notice full">{item.nutritionBasis === 'per-100g'
+              ? bi(app, '实际食用单位填 g 或 kg，即可按重量算热量。', 'Enter actual weight in g or kg to calculate calories.')
+              : bi(app, '实际食用单位填 ml 或 l，即可按体积算热量。', 'Enter actual volume in mL or L to calculate calories.')}</p>}
+          <Field label={bi(app, '热量（kcal）', 'Calories (kcal)')} full>
+            <QuantityInput app={app} label={`${bi(app, '热量（kcal）', 'Calories (kcal)')} ${index + 1}`}
+              value={item.nutrition.energy ?? { kind: 'not-recorded', unit: 'kcal' }}
+              fixedUnit={!item.nutrition.energy || item.nutrition.energy.unit === 'kcal'}
+              onChange={quantity => updateItem(item.id, { nutrition: { ...item.nutrition, energy: quantity } })} />
+          </Field>
+          <details className="full"><summary>{bi(app, '其他营养数据', 'Other nutrition data')}</summary>
+            <div className="form-grid">
+              {Object.entries(metricUnits).filter(([metric]) => metric !== 'energy').map(([metric, unit]) =>
+                <Field label={metric} key={metric}><QuantityInput app={app} label={`${index + 1} ${metric}`}
+                  value={item.nutrition[metric] ?? { kind: 'not-recorded', unit }}
+                  onChange={quantity => updateItem(item.id, { nutrition: { ...item.nutrition, [metric]: quantity } })} /></Field>)}
+            </div>
+          </details>
+        </>}
         <button type="button" className="text-button" onClick={() => update({ items: draft.items.filter(value => value.id !== item.id) })}>{bi(app, '移除这项食物', 'Remove this item')}</button></div>
       </section>)}
       <button type="button" className="button secondary" onClick={() => update({ items: [...draft.items, emptyMealItem()] })}>{bi(app, '再加一项食物', 'Add another food')}</button>{hasDuplicates && <label className="check-row full notice"><input type="checkbox" checked={draft.duplicateAcknowledged} onChange={event => update({ duplicateAcknowledged: event.target.checked })} />{bi(app, '同一菜谱出现多次，已核对这是不同份量；吃过次数按同餐去重。', 'I reviewed repeated recipes as separate portions. Eating counts are deduplicated within a meal.')}</label>}

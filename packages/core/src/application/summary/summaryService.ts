@@ -7,8 +7,7 @@ import type { MealRecord } from '../../domain/meal';
 import { isValidMeal } from '../../domain/meal';
 import type { CookingBatch } from '../../domain/cooking';
 import type { RecipeVersion } from '../../domain/recipe';
-import { combineEstimates, mealItemMetric, recipeMetric } from '../../domain/nutrition';
-import type { Estimate } from '../../domain/nutrition';
+import { combineEstimates, combineParts, mealItemMetric, recipeMetric } from '../../domain/nutrition';
 import { knownQuantity } from '../../domain/quantity';
 import type { PlanEntry, PlanItemInput } from '../../domain/planning';
 import { mealSlots } from '../../domain/planning';
@@ -26,11 +25,6 @@ import { RecipeService } from '../recipes/recipeService';
 import { GoalService } from '../goals/goalService';
 import { CookingService } from '../cooking/cookingService';
 export interface DailySummaryInput { date: string; meals: MealRecord[]; entries: PlanEntry[]; versions: RecipeVersion[]; goalVersions: GoalVersion[]; goalSnapshots: GoalSnapshot[]; batches: CookingBatch[] }
-function combineParts(parts: Estimate[], unit: string): Estimate {
-  if (!parts.length) return combineEstimates([], unit);
-  const base = combineEstimates(parts.map(part => part.value), unit); const known = parts.flatMap(part => part.knownPart ? [part.knownPart] : []);
-  return { ...base, knownPart: known.length ? combineEstimates(known, unit).value : null, status: base.status === 'complete' ? 'complete' : known.length ? 'partial' : 'unknown' };
-}
 export function buildDailySummary(input: DailySummaryInput): DailySummary {
   const meals = input.meals.filter(meal => meal.date === input.date && isValidMeal(meal)); const plans = input.entries.filter(entry => entry.date === input.date && entry.status === 'planned');
   const ids = [...new Set(meals.flatMap(meal => meal.goalSnapshotId ? [meal.goalSnapshotId] : []))]; const historical = ids.map(id => input.goalSnapshots.find(snapshot => snapshot.id === id)); const historicalVersions = new Set(historical.flatMap(snapshot => snapshot ? [snapshot.versionId] : []));

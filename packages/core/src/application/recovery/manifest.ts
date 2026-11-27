@@ -3,6 +3,7 @@ import { canonicalJson, contentHash, isObject, isProfile, isRevisionedRecord, is
 import { validateGoal } from '../../domain/goal';
 import { isQuantity, servingUnits } from '../../domain/quantity';
 import { isIsoDate } from '../../domain/derive';
+import { healthProfileId, isHealthDay, isHealthProfile } from '../../domain/health';
 import { mealSlots } from '../../domain/planning';
 import { isPlanEntry } from '../../domain/planning';
 import { isRecipe, isRecipeContent, isRecipeDraft, isRecipeVersion, recipeContent, validateRecipeContent } from '../recipes/recipeService';
@@ -119,7 +120,30 @@ export async function validateEntities(envelope: RecoveryEnvelope): Promise<void
         case 'aiDraft': if (!isAiDraft(record)) issue(id, 'AI_DRAFT_INVALID'); else requireRef('aiTask', record.taskId, id); break;
         case 'sourceManifest': if (['stableId', 'version', 'source', 'license', 'compatibility'].some(key => typeof record[key] !== 'string') || !Array.isArray(record.permissions)) issue(id, 'SOURCE_MANIFEST_INVALID'); break;
         case 'rulePack': parseRulePack(Object.fromEntries(manifestFields.map(key => [key, record[key]]))); break;
-        case 'moduleState': if (record.moduleType === 'future-adjustment') { if (!isAdjustmentProposal(record)) issue(id, 'ADJUSTMENT_INVALID'); else { requireRef('goalSnapshot', record.historicalGoalSnapshotId, id); for (const change of record.changes) { requireRef('planRecord', change.entryId, id); planItemRefs(change.before, id); planItemRefs(change.after, id); } record.shoppingDiffs.forEach(diff => requireRef('shoppingCycle', diff.cycleId, id)); } } else if (record.moduleType === 'meal-draft') { if (!isMealFormDraft(record)) issue(id, 'MEAL_DRAFT_INVALID'); else { requireRef('mealRecord', record.confirmedRecordId, id, true); for (const item of record.input.items) { if (item.versionRef) versionRef(item.versionRef, id); requireRef('cookingBatch', item.batchId, id, true); requireRef('planRecord', item.planEntryId, id, true); } } } else if (Object.hasOwn(record, 'enabled') && typeof record.enabled !== 'boolean') issue(id, 'MODULE_ENABLED_INVALID'); break;
+        case 'moduleState':
+          if (record.moduleType === 'health-day' || id.startsWith('health-day:')) {
+            if (!isHealthDay(record)) issue(id, 'HEALTH_DAY_INVALID');
+          } else if (record.moduleType === 'health-profile' || id === healthProfileId) {
+            if (!isHealthProfile(record)) issue(id, 'HEALTH_PROFILE_INVALID');
+          } else if (record.moduleType === 'future-adjustment') {
+            if (!isAdjustmentProposal(record)) issue(id, 'ADJUSTMENT_INVALID');
+            else {
+              requireRef('goalSnapshot', record.historicalGoalSnapshotId, id);
+              for (const change of record.changes) { requireRef('planRecord', change.entryId, id); planItemRefs(change.before, id); planItemRefs(change.after, id); }
+              record.shoppingDiffs.forEach(diff => requireRef('shoppingCycle', diff.cycleId, id));
+            }
+          } else if (record.moduleType === 'meal-draft') {
+            if (!isMealFormDraft(record)) issue(id, 'MEAL_DRAFT_INVALID');
+            else {
+              requireRef('mealRecord', record.confirmedRecordId, id, true);
+              for (const item of record.input.items) {
+                if (item.versionRef) versionRef(item.versionRef, id);
+                requireRef('cookingBatch', item.batchId, id, true);
+                requireRef('planRecord', item.planEntryId, id, true);
+              }
+            }
+          } else if (Object.hasOwn(record, 'enabled') && typeof record.enabled !== 'boolean') issue(id, 'MODULE_ENABLED_INVALID');
+          break;
         case 'attachment': case 'recoveryBackup': {
           if (typeof record.blobRef !== 'string') { issue(id, 'BINARY_REFERENCE_MISSING'); break; } const binary = binaries.get(record.blobRef); if (!binary) { issue(id, 'BINARY_REFERENCE_MISSING'); break; }
           if (record.kind === 'attachment' && (record.name !== binary.name || record.mime !== binary.mime || record.size !== binary.size || record.sha256 !== binary.sha256)) issue(id, 'ATTACHMENT_METADATA_MISMATCH'); break;
