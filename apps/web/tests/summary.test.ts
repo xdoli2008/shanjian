@@ -39,6 +39,8 @@ it('keeps actual, remaining plans and projection separate, retaining known parts
 });
 it('protects eaten, cancelled and locked entries, previews shopping, replays once and rolls back a native failure', async () => {
   const { repository, spaceId, close } = await testRepository();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-20T00:00:00.000Z'));
   try {
     const version = await testRecipe(repository, spaceId); const goals = new GoalService(repository, spaceId); await goals.saveGoalVersion({ effectiveDate: '2026-11-01', source: 'Self', reason: 'Initial', metrics: [{ id: 'protein', label: 'Protein', lower: 20, upper: 50, unit: 'g', basis: 'day', scope: 'self' }] }, newId());
     await new MealService(repository, spaceId).recordMeal(actual(version), newId()); const plans = new PlanService(repository, spaceId); const ids: string[] = [];
@@ -52,5 +54,5 @@ it('protects eaten, cancelled and locked entries, previews shopping, replays onc
     const hook = vi.spyOn(repository, 'executeMutation').mockImplementation(async <T extends JsonValue>(command: MutationCommand<T>) => execute({ ...command, writes: command.writes.map(write => write.record.kind === 'shoppingList' ? { ...write, record: { ...write.record, canonicalUrl } } : write) }));
     await expect(summaries.applyAdjustmentProposal(proposal.id, 1, newId())).rejects.toMatchObject({ code: 'STORAGE_FAILED', message: expect.stringContaining('ConstraintError') }); hook.mockRestore(); expect(await repository.listRecords(spaceId)).toEqual(before);
     const operationId = newId(); await summaries.applyAdjustmentProposal(proposal.id, 1, operationId); await summaries.applyAdjustmentProposal(proposal.id, 1, operationId); const after = await plans.list(); expect(after.find(entry => entry.id === ids[1])?.servings).toBe(2); expect(after.find(entry => entry.id === ids[0])?.servings).toBe(1); expect(after.find(entry => entry.id === ids[2])?.locked).toBe(true); expect(after.find(entry => entry.id === ids[3])?.status).toBe('cancelled'); diff = await shopping.preview(cycles.ids[0]); expect(diff.added).toHaveLength(0);
-  } finally { vi.restoreAllMocks(); await close(); }
+  } finally { vi.useRealTimers(); vi.restoreAllMocks(); await close(); }
 });
