@@ -1,7 +1,7 @@
 import type { zhCN } from './zh-CN';
 
 export const en: { [K in keyof typeof zhCN]: string } = {
-  appName: 'Shanjian', today: 'Today', plan: 'Plan', recipes: 'Recipes', shopping: 'Shopping', settings: 'Settings',
+  appName: 'Shanjian', today: 'Today', plan: 'Plan', recipes: 'Recipes', shopping: 'Shopping', health: 'Health', settings: 'Settings',
   navigation: 'Main navigation', skip: 'Skip to main content', language: 'Interface language', profile: 'My profile',
   goals: 'Personal goals', meals: 'Actual meals', cooking: 'Start cooking', ai: 'AI assistant', extensions: 'Rules & sources',
   recovery: 'Data & backups', save: 'Save', saving: 'Saving…', saved: 'Saved on this device', retry: 'Retry',

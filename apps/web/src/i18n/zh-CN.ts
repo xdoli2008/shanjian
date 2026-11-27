@@ -1,5 +1,5 @@
 export const zhCN = {
-  appName: '膳笺', today: '今天', plan: '计划', recipes: '菜谱', shopping: '买菜', settings: '设置',
+  appName: '膳笺', today: '今天', plan: '计划', recipes: '菜谱', shopping: '买菜', health: '健康', settings: '设置',
   navigation: '主要导航', skip: '跳到主要内容', language: '界面语言', profile: '我的档案',
   goals: '个人目标', meals: '实际用餐', cooking: '开始做饭', ai: 'AI 助手', extensions: '规则与来源',
   recovery: '数据与备份', save: '保存', saving: '正在保存…', saved: '已存本机', retry: '重试',

@@ -148,7 +148,7 @@ summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-size: 14px; f
   .mobile-wordmark { display: block; }
   .topbar-space { display: none; }
   .profile-layout { gap: 40px; grid-template-columns: minmax(0, 1fr) 240px; }
-  .bottom-nav { position: relative; z-index: 30; flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--canvas); border-top: 1.5px solid var(--ink); }
+  .bottom-nav { position: relative; z-index: 30; flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding-bottom: env(safe-area-inset-bottom); background: var(--canvas); border-top: 1.5px solid var(--ink); }
   .bottom-nav a { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px; min-height: 66px; padding: 8px 2px; color: var(--muted); text-decoration: none; font-size: 12px; }
   .bottom-nav a[aria-current=page] { color: var(--ink); background: var(--accent); font-weight: 800; }
   .page-footer { padding-bottom: 24px; }

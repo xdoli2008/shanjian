@@ -13,6 +13,7 @@ import { ExtensionsRoute } from '../features/extensions/route';
 import { RecoveryRoute } from '../features/recovery/route';
 import { SettingsRoute } from '../features/settings/route';
 import { HealthRoute } from '../features/health/HealthPage';
+import { HealthTrendRoute } from '../features/health/HealthTrendPage';
 
 const routes: AppRoute[] = [
   { path: '/welcome', component: ProfileRoute }, { path: '/profile', component: ProfileRoute },
@@ -22,7 +23,7 @@ const routes: AppRoute[] = [
   { path: '/stats', component: MealRoute }, { path: '/ai', component: AiRoute },
   { path: '/extensions', component: ExtensionsRoute }, { path: '/recovery', component: RecoveryRoute },
   { path: '/settings', component: SettingsRoute }, { path: '/adjust', component: SummaryRoute },
-  { path: '/health', component: HealthRoute },
+  { path: '/health/trends', component: HealthTrendRoute }, { path: '/health', component: HealthRoute },
   { path: '/today', component: SummaryRoute }, { path: '/', component: SummaryRoute }
 ];
 function MissingRoute({ app }: { app: AppContext }) {

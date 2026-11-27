@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { HealthService, summarizeHealthDay } from '@shanjian/core/application/health/healthService';
+import { glucoseMmol, healthPeriodBounds, summarizeHealthTrend } from '@shanjian/core/application/health/healthTrends';
 import { MealService } from '@shanjian/core/application/meals/mealService';
 import { inspectRecoveryTarget, restoreRecoveryPackage } from '@shanjian/core/application/recovery/restorer';
 import { exportRecoveryPackage, parseRecoveryPackage } from '@shanjian/core/application/recovery/serializer';
@@ -41,6 +42,13 @@ it('keeps a signed net range and uses age on the date of the record', () => {
   expect(netEnergy(1500, estimate, false)).toBeNull();
 });
 
+it('uses Monday-start weeks, calendar months and a common glucose plotting unit', () => {
+  expect(healthPeriodBounds('2026-01-01', 'week')).toEqual({ start: '2025-12-29', end: '2026-01-04' });
+  expect(healthPeriodBounds('2024-02-29', 'month')).toEqual({ start: '2024-02-01', end: '2024-02-29' });
+  expect(healthPeriodBounds('2026-12-31', 'month')).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+  expect(glucoseMmol({ id: 'a', time: '09:00', value: 108, unit: 'mg/dL', context: 'fasting' })).toBeCloseTo(5.994);
+});
+
 it('preserves health records through CAS, replay, meal revocation and recovery', async () => {
   const { repository, spaceId, close } = await testRepository();
   try {
@@ -70,11 +78,20 @@ it('preserves health records through CAS, replay, meal revocation and recovery',
     expect(partial.intake).toMatchObject({ status: 'partial', knownPart: knownQuantity(300, 'kcal') });
     expect(partial.expenditure.missingExerciseKcal).toBe(1);
     expect(partial.net).toBeNull();
+    const partialTrend = summarizeHealthTrend(await health.read(), '2026-11-19', '2026-11-22');
+    expect(partialTrend.map(row => row.weightKg)).toEqual([70, null, 90, null]);
+    expect(partialTrend[1]).toMatchObject({
+      glucose: input.glucose, exerciseMinutes: 30, intake: { range: { lower: 300, upper: 300 }, complete: false }, net: null
+    });
+    expect(partialTrend[3]).toMatchObject({ exerciseMinutes: null, intake: null, net: null });
     await health.saveDay({ ...input, exercise: [{ ...input.exercise[0], activeKcal: 200 }] }, 1, newId());
     await meals.revokeMeal(dinner.id, 1, newId());
     const complete = summarizeHealthDay(await health.read(), date);
     expect(complete.meals.map(entry => entry.meal.id)).toEqual([lunch.id]);
     expect(complete.net).toEqual({ lower: 2176, upper: 2176 });
+    expect(summarizeHealthTrend(await health.read(), date, date)[0]).toMatchObject({
+      intake: { range: { lower: 300, upper: 300 }, complete: true }, net: complete.net
+    });
     const preview = await parseRecoveryPackage(await exportRecoveryPackage(repository, spaceId, { includeAttachments: true, excludeSecrets: true }));
     const target = await inspectRecoveryTarget(repository, preview, 'new-space');
     const restored = await restoreRecoveryPackage(repository, preview, 'new-space', newId(), { target, confirmed: true, conflictPolicy: 'reject' });

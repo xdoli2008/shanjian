@@ -105,6 +105,7 @@ function HealthContent({ app }: { app: AppContext }) {
         onChange={event => { if (event.target.value) app.navigate(`/health?date=${event.target.value}`); }} />
     </div>
     <div className="form-actions health-quick-links">
+      <Link app={app} to={`/health/trends?date=${date}`} className="button secondary">{bi(app, '查看健康趋势', 'View health trends')}</Link>
       <a className="text-link" href="#health-day-form">{bi(app, '填写当天记录', 'Enter daily records')}</a>
       <a className="text-link" href="#health-profile">{bi(app, '设置估算参数', 'Estimate settings')}</a>
     </div>

@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BookOpen, CalendarDays, House, Settings, ShoppingBasket } from 'lucide-react';
+import { BookOpen, CalendarDays, HeartPulse, House, Settings, ShoppingBasket } from 'lucide-react';
 import type { Locale, Profile, Space } from '@shanjian/core/domain/types';
 import type { Repository } from '@shanjian/core/ports/repository';
 import { RepositoryError } from '@shanjian/core/ports/errors';
@@ -21,7 +21,8 @@ class PageBoundary extends Component<{ children: ReactNode; locale: Locale }, { 
 }
 const primaryLinks = [
   { path: '/', key: 'today', icon: House }, { path: '/plan', key: 'plan', icon: CalendarDays },
-  { path: '/recipes', key: 'recipes', icon: BookOpen }, { path: '/shopping', key: 'shopping', icon: ShoppingBasket }
+  { path: '/recipes', key: 'recipes', icon: BookOpen }, { path: '/shopping', key: 'shopping', icon: ShoppingBasket },
+  { path: '/health', key: 'health', icon: HeartPulse }
 ] as const;
 const settingsLinks: { path: string; key: MessageKey }[] = [
   { path: '/profile', key: 'profile' }, { path: '/goals', key: 'goals' },
@@ -102,7 +103,7 @@ export function App({ repository }: { repository: Repository }) {
   const url = new URL(location, window.location.origin);
   const app: AppContext = { ...data, locale, repository, path: url.pathname, query: url.searchParams,
     navigate, reload: refresh, changeTick, drafts: drafts.current };
-  const active = (path: string) => path === '/' ? ['/', '/today', '/adjust', '/meals', '/stats', '/cook', '/health'].some(value => url.pathname === value || value !== '/' && url.pathname.startsWith(value + '/')) : url.pathname === path || url.pathname.startsWith(path + '/');
+  const active = (path: string) => path === '/' ? ['/', '/today', '/adjust', '/meals', '/stats', '/cook'].some(value => url.pathname === value || value !== '/' && url.pathname.startsWith(value + '/')) : url.pathname === path || url.pathname.startsWith(path + '/');
   const route = createAppRouter(url.pathname);
   const Page = !data.space || !data.profile ? ProfileRoute : route.component;
   const showSettings = settingsLinks.some(link => active(link.path)) || active('/welcome');
