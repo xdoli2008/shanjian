@@ -1,11 +1,21 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCatalogFood, saveMeal, savePurchase } from './diary.mjs';
+import { localBinding } from './feishu.mjs';
 
 // 快照结构变更时递增，让旧缓存整体重新同步。
 const version = 2;
 const empty = () => ({ version, snapshot: null, attemptedDay: null, syncedAt: null, error: null });
+
+// 缓存按工作区绑定的 Base 链接分开存放，链接本身只留在 git 配置里。
+export async function defaultCacheLocation() {
+  const url = await localBinding();
+  const source = createHash('sha256').update(url.origin + url.pathname.replace(/\/$/, '')).digest('hex');
+  const profile = process.env.LOCALAPPDATA || process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
+  return join(profile, 'Shanjian', 'HealthDiary', source, 'cache.json');
+}
 
 export function createDiaryCache({
   location, now = Date.now, syncDiary = readDiary, writeMeal = saveMeal, confirmMeal = readMealUpdate, writePurchase = savePurchase,

@@ -1,11 +1,7 @@
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { createDiaryCache } from './cache.mjs';
+import { createDiaryCache, defaultCacheLocation } from './cache.mjs';
 import { InputError, validDate } from './diary.mjs';
-import { localBinding } from './feishu.mjs';
 
 const port = Number(process.env.SHANJIAN_DIARY_PORT ?? 4178);
 const host = '127.0.0.1';
@@ -46,14 +42,7 @@ async function body(request) {
   }
 }
 
-const cache = createDiaryCache({
-  location: async () => {
-    const url = await localBinding();
-    const source = createHash('sha256').update(url.origin + url.pathname.replace(/\/$/, '')).digest('hex');
-    const profile = process.env.LOCALAPPDATA || process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
-    return join(profile, 'Shanjian', 'HealthDiary', source, 'cache.json');
-  },
-});
+const cache = createDiaryCache({ location: defaultCacheLocation });
 
 const server = createServer(async (request, response) => {
   if (request.headers.host !== `${host}:${port}`) return json(response, { error: '请从本机地址打开健康日记。' }, 403);

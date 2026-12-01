@@ -1,0 +1,192 @@
+// 日报/周报导出：复用本机缓存的快照与曲线，只做数据与趋势陈述，不含任何医疗建议。
+import { writeFile } from 'node:fs/promises';
+import { createDiaryCache, defaultCacheLocation } from './cache.mjs';
+import { validDate } from './diary.mjs';
+import { dietCost } from './public/pricing.mjs';
+
+const dayMs = 86400000;
+const target = [3.9, 10.0];
+const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const time = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
+const clock = (at) => at == null ? '时间未记' : time.format(at);
+const stamp = (at) => at == null ? '未记录' : `${date.format(at)} ${clock(at)}`;
+const dateMs = (value) => Date.parse(`${value}T00:00:00Z`);
+const isoDay = (at) => new Date(at).toISOString().slice(0, 10);
+const weekday = (value) => weekdays[(new Date(dateMs(value)).getUTCDay() + 6) % 7];
+const fixed = (value, digits) => value == null ? '未记录' : value.toFixed(digits);
+const glucose = (value) => fixed(value, 1);
+const money = (value) => fixed(value, 2);
+const percent = (value) => value == null ? '未记录' : `${value.toFixed(1)}%`;
+const text = (value) => value == null || value === '' ? '未记录' : String(value).replace(/\|/g, '｜').replace(/\r?\n/g, ' ');
+const signed = (value) => value == null ? '未记录' : `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
+const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((row) => `| ${row.join(' | ')} |`)].join('\n');
+const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+const total = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+
+function isoWeek(at) {
+  const thursday = at - ((new Date(at).getUTCDay() + 6) % 7) * dayMs + 3 * dayMs;
+  const year = new Date(thursday).getUTCFullYear();
+  const jan4 = Date.UTC(year, 0, 4);
+  const first = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * dayMs + 3 * dayMs;
+  return { year, week: Math.round((thursday - first) / (7 * dayMs)) + 1 };
+}
+
+function weekStart(value) {
+  const keyed = /^(\d{4})-W(\d{2})$/.exec(value ?? '');
+  if (keyed) {
+    const jan4 = Date.UTC(Number(keyed[1]), 0, 4);
+    const start = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * dayMs + (Number(keyed[2]) - 1) * 7 * dayMs;
+    const actual = isoWeek(start);
+    if (actual.year !== Number(keyed[1]) || actual.week !== Number(keyed[2])) throw new Error(`周编号无效：${value}`);
+    return isoDay(start);
+  }
+  if (!validDate(value)) throw new Error('周参数需为 YYYY-Www 或 YYYY-MM-DD');
+  return isoDay(dateMs(value) - ((new Date(dateMs(value)).getUTCDay() + 6) % 7) * dayMs);
+}
+
+function glucoseStats(samples) {
+  if (!samples.length) return null;
+  const values = samples.map(([, value]) => value);
+  const mean = average(values);
+  const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+  const share = (test) => (values.filter(test).length / values.length) * 100;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const at = (value) => samples.find(([, reading]) => reading === value)[0];
+  return {
+    mean, min, max, minAt: at(min), maxAt: at(max), count: values.length, sd, cv: mean ? (sd / mean) * 100 : null,
+    tir: share((value) => value >= target[0] && value <= target[1]), tar: share((value) => value > target[1]),
+    tbr: share((value) => value < target[0]),
+  };
+}
+
+const usage = '用法：node apps/health-diary/report.mjs (--date YYYY-MM-DD | --week YYYY-Www 或 YYYY-MM-DD) [--out 文件] [--refresh]';
+
+function parse(argv) {
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const key = argv[index];
+    if (key === '--refresh' || key === '--help') options[key.slice(2)] = true;
+    else if (['--date', '--week', '--out'].includes(key) && argv[index + 1] && !argv[index + 1].startsWith('--')) options[key.slice(2)] = argv[++index];
+    else throw new Error(`参数无效：${key || '(空)'}\n${usage}`);
+  }
+  if (options.help) return options;
+  if (Boolean(options.date) === Boolean(options.week)) throw new Error(`请指定 --date YYYY-MM-DD 或 --week YYYY-Www 之一\n${usage}`);
+  if (options.date && !validDate(options.date)) throw new Error('日期需为 YYYY-MM-DD');
+  return options;
+}
+
+function dayReport(data, curves, key) {
+  const record = data.days.find((item) => item.date === key);
+  const meals = data.meals.filter((meal) => meal.date === key).sort((left, right) => (left.ate ?? Infinity) - (right.ate ?? Infinity));
+  const purchases = data.purchases.filter((item) => item.date === key);
+  const stats = glucoseStats(curves.get(key).samples);
+  const slots = record?.slots ?? Array.from({ length: 8 }, () => ({ value: null }));
+  // 与网页一致：当天未确认完整时，全天摄入公式为空，按已记录餐次之和显示。
+  const energy = record?.energy ?? total(meals.map((meal) => meal.energy));
+  return [
+    `# 膳笺健康日报 · ${key}（${weekday(key)}）`,
+    `饮食记录状态：${record?.complete ? '已记完整' : '未确认完整，摄入与缺口按已记录值显示'}`,
+    '## 血糖',
+    '### 8 点血糖（mmol/L）',
+    table(['凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前'], [slots.map((slot) => glucose(slot.value))]),
+    '### 连续血糖统计（mmol/L，来自已归档的血糖 Excel）',
+    table(['指标', '值'], [
+      ['均值', glucose(stats?.mean ?? record?.glucose.mean)],
+      ['最低', stats ? `${glucose(stats.min)}（${clock(stats.minAt)}）` : glucose(record?.glucose.min)],
+      ['最高', stats ? `${glucose(stats.max)}（${clock(stats.maxAt)}）` : glucose(record?.glucose.max)],
+      [`TIR（${target.map((value) => value.toFixed(1)).join('–')}）`, percent(stats?.tir)],
+      [`TAR（>${target[1].toFixed(1)}）`, percent(stats?.tar)],
+      [`TBR（<${target[0].toFixed(1)}）`, percent(stats?.tbr)],
+      ['最大波动', stats ? (stats.max - stats.min).toFixed(1) : '未记录'],
+      ['标准差', glucose(stats?.sd)],
+      ['变异系数', percent(stats?.cv)],
+      ['血糖监测点数', String(stats?.count ?? record?.glucose.count ?? '未记录')],
+      ['血糖统计截至', stamp(record?.glucose.until)],
+    ]),
+    '## 体重',
+    table(['体重（kg）', '称重时间'], [[glucose(record?.weightKg), stamp(record?.weighedAt)]]),
+    '## 餐次',
+    meals.length ? table(['餐次', '进食时间', '热量（kcal）', '碳水（g）', '成本（元）', '餐前', '餐后1h', '餐后2h', '餐后3h', '餐后4h', '2h变化'],
+      meals.map((meal) => [text(meal.type), meal.ate == null ? '未记录' : clock(meal.ate), fixed(meal.energy, 0), fixed(meal.carbs, 0),
+        money(dietCost([meal]).cost), ...meal.samples.map((point) => glucose(point.value)), signed(meal.change2h)]))
+      : '当日未记录餐次。',
+    '## 购物花费',
+    purchases.length ? `${table(['物品', '分类', '数量', '金额（元）', '备注'], purchases.map((item) =>
+      [text(item.item), text(item.category), text(item.quantity), money(item.amount), text(item.note)]))}\n\n当日合计：${money(total(purchases.map((item) => item.amount)))} 元。`
+      : '当日未记录购物花费。',
+    '## 热量（kcal）',
+    table([record?.complete ? '全天摄入' : '已记录摄入', '全天总消耗', '热量缺口'], [[fixed(energy, 0), fixed(record?.expenditure, 0), fixed(record?.deficit, 0)]]),
+    '## 活动',
+    [
+      `- 活动时长：${fixed(record?.activity.minutes, 0)} 分钟；步数：${fixed(record?.activity.steps, 0)}；活动热量：${fixed(record?.activity.energy, 0)} kcal`,
+      `- 运动明细：${text(record?.activity.note)}`,
+      `- 运动后血糖：${record?.activity.afterGlucose == null ? '未记录' : `${glucose(record.activity.afterGlucose)} mmol/L（${stamp(record.activity.afterAt)}）`}`,
+    ].join('\n'),
+  ];
+}
+
+function weekReport(data, curves, start) {
+  const days = Array.from({ length: 7 }, (_, index) => isoDay(dateMs(start) + index * dayMs));
+  const rows = days.map((key) => {
+    const record = data.days.find((item) => item.date === key);
+    const stats = glucoseStats(curves.get(key).samples);
+    const spent = total(data.purchases.filter((item) => item.date === key).map((item) => item.amount));
+    const energy = record?.energy ?? total(data.meals.filter((meal) => meal.date === key).map((meal) => meal.energy));
+    return { record, stats, spent, cells: [
+      `${key.slice(5)} ${weekday(key)}`, glucose(stats?.mean ?? record?.glucose.mean), glucose(stats?.min ?? record?.glucose.min),
+      glucose(stats?.max ?? record?.glucose.max), percent(stats?.tir), glucose(record?.weightKg), money(spent),
+      fixed(energy, 0), fixed(record?.expenditure, 0), fixed(record?.deficit, 0),
+    ] };
+  });
+  const known = (select) => rows.map(select).filter((value) => value != null);
+  const means = known((row) => row.stats?.mean ?? row.record?.glucose.mean);
+  const tirs = known((row) => row.stats?.tir);
+  const weights = known((row) => row.record?.weightKg);
+  const spent = known((row) => row.spent);
+  const samples = days.flatMap((key) => curves.get(key).samples.map(([at, value]) => [at, value, key]));
+  // 没有连续采样时，退回每日总览里的最低/最高，只能定位到日期。
+  const pick = (field, better) => rows.filter((row) => row.record?.glucose[field] != null)
+    .reduce((best, row) => (better(row.record.glucose[field], best?.record?.glucose[field]) ? row : best), null);
+  const low = samples.length ? samples.reduce((best, item) => (item[1] < best[1] ? item : best)) : pick('min', (a, b) => b == null || a < b);
+  const high = samples.length ? samples.reduce((best, item) => (item[1] > best[1] ? item : best)) : pick('max', (a, b) => b == null || a > b);
+  const extreme = (item, field) => item == null ? '未记录' : samples.length ? `${glucose(item[1])} mmol/L（${item[2]} ${clock(item[0])}）`
+    : `${glucose(item.record[field])} mmol/L（${item.record.date}，时间未记录）`;
+  const { year, week } = isoWeek(dateMs(start));
+  return [
+    `# 膳笺健康周报 · ${year}-W${String(week).padStart(2, '0')}（${days[0]} – ${days[6]}）`,
+    table(['日期', '血糖均值', '最低', '最高', 'TIR', '体重（kg）', '花费（元）', '摄入（kcal）', '消耗（kcal）', '缺口（kcal）'], rows.map((row) => row.cells)),
+    '摄入在当天未确认完整时为已记录餐次之和。',
+    [
+      `- 日均血糖的平均：${glucose(average(means))} mmol/L（${means.length} 天有记录）`,
+      `- TIR 平均：${percent(average(tirs))}（${tirs.length} 天有连续血糖）`,
+      `- 体重平均：${weights.length ? `${glucose(average(weights))} kg（${weights.length} 天有称重）` : '未记录'}`,
+      `- 花费合计：${money(total(spent))} 元（${spent.length} 天有购物记录）`,
+      `- 最高血糖：${extreme(high, 'max')}`,
+      `- 最低血糖：${extreme(low, 'min')}`,
+    ].join('\n'),
+  ];
+}
+
+async function main() {
+  const options = parse(process.argv.slice(2));
+  if (options.help) return console.log(usage);
+  const cache = createDiaryCache({ location: defaultCacheLocation });
+  const data = await cache.load(Boolean(options.refresh));
+  const start = options.date ?? weekStart(options.week);
+  const days = options.date ? [options.date] : Array.from({ length: 7 }, (_, index) => isoDay(dateMs(start) + index * dayMs));
+  const curves = new Map(await Promise.all(days.map(async (key) => [key, await cache.curve(key)])));
+  const warnings = [...new Set(days.flatMap((key) => curves.get(key).warnings))];
+  const [title, ...sections] = options.date ? dayReport(data, curves, options.date) : weekReport(data, curves, start);
+  const sync = `${data.sync.syncedAt == null ? '本机缓存' : `同步于 ${stamp(data.sync.syncedAt)}`}${data.sync.error ? `；本次同步失败，使用上次缓存：${data.sync.error}` : ''}`;
+  const markdown = [title, '', `数据来源：飞书健康日记（${sync}）。`, ...sections.flatMap((section) => ['', section]),
+    ...warnings.flatMap((item) => ['', `- ${item}`]), '', '> 以上为数据记录，不构成医疗建议。', ''].join('\n');
+  if (options.out) await writeFile(options.out, markdown, 'utf8');
+  else process.stdout.write(markdown);
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
