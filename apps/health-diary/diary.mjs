@@ -45,6 +45,7 @@ function dayView(record) {
       max: num(record['血糖最高（mmol/L）']), count: num(record['血糖监测点数']), until: stamp(record['血糖统计截至']),
       tir: num(record['血糖目标范围内比例（%）']), tar: num(record['TAR（%）']), tbr: num(record['TBR（%）']),
       swing: num(record['最大波动（mmol/L）']), sd: num(record['标准差（mmol/L）']), cv: num(record['变异系数（%）']),
+      minAt: stamp(record['血糖最低时间']), maxAt: stamp(record['血糖最高时间']),
     },
     slots: slots.map((key) => ({ label: key.replace('后2h', '后 2 小时'), value: num(record[key]) })),
     activity: {

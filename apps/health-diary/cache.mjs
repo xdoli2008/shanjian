@@ -6,7 +6,7 @@ import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCat
 import { localBinding } from './feishu.mjs';
 
 // 快照结构变更时递增，让旧缓存整体重新同步。
-const version = 2;
+const version = 3;
 const empty = () => ({ version, snapshot: null, attemptedDay: null, syncedAt: null, error: null });
 
 // 缓存按工作区绑定的 Base 链接分开存放，链接本身只留在 git 配置里。

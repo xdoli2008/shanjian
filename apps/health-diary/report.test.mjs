@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { glucoseSummary } from './report.mjs';
+import { extremeText, glucoseSummary, peakHours } from './report.mjs';
 
 // 2026-12-01 的 APP 日视图数值（每日总览字段），当天没有归档 Excel。
 const appDay = { glucose: {
@@ -46,4 +46,32 @@ test('a partial APP summary labels only the rows that actually have a value', ()
   assert.equal(labelled['最高'], '7.4|APP 汇总值');
   assert.equal(labelled['TIR（3.9–10.0）'], '未记录|');
   assert.equal(labelled['血糖监测点数'], '未记录|');
+});
+
+test('APP extreme times are shown with the reading and omitted when absent', () => {
+  const at = (time) => Date.parse(`2026-12-01T${time}:00+08:00`);
+  const withTimes = glucoseSummary({ ...appDay, glucose: { ...appDay.glucose, minAt: at('06:01'), maxAt: at('10:49') } }, []);
+  assert.equal(withTimes.rows.find(([label]) => label === '最低')[1], '6.1（06:01）');
+  assert.equal(withTimes.rows.find(([label]) => label === '最高')[1], '10.4（10:49）');
+  assert.equal(glucoseSummary(appDay, []).rows.find(([label]) => label === '最低')[1], '6.1');
+});
+
+test('peak hours are bucketed by Shanghai hour, ranked by count then hour, capped at three', () => {
+  const at = (day, time) => Date.parse(`2026-11-${day}T${time}:00+08:00`);
+  assert.equal(peakHours([at('24', '10:25'), at('25', '21:49'), at('26', '10:05'), at('27', '07:40'), null, undefined]),
+    '10 点 2 次、07 点 1 次、21 点 1 次（4 天有时刻）');
+  assert.equal(peakHours([at('24', '22:00'), at('25', '09:00'), at('26', '09:00'), at('27', '22:00'), at('28', '15:00')]),
+    '09 点 2 次、22 点 2 次、15 点 1 次（5 天有时刻）');
+  assert.equal(peakHours([null, null]), null);
+});
+
+test('week extremes fall back to the APP summary reading and its time, and say 未记录 without data', () => {
+  const at = (time) => Date.parse(`2026-12-01T${time}:00+08:00`);
+  const row = (glucose) => ({ record: { date: '2026-12-01', glucose } });
+  assert.equal(extremeText(row({ min: 6.1, minAt: at('06:01') }), 'min', false), '6.1 mmol/L（2026-12-01 06:01）');
+  assert.equal(extremeText(row({ max: 10.4 }), 'max', false), '10.4 mmol/L（2026-12-01，时间未记录）');
+  assert.equal(extremeText(row({}), 'min', false), '未记录');
+  assert.equal(extremeText(null, 'min', false), '未记录');
+  assert.equal(extremeText([at('10:49'), 10.4, '2026-12-01'], 'max', true), '10.4 mmol/L（2026-12-01 10:49）');
+  assert.equal(extremeText(null, 'max', true), '未记录');
 });

@@ -74,11 +74,11 @@ export function glucoseSummary(record, samples) {
     const value = stats ? computed : field;
     return [label, value == null ? '未记录' : format(value), value == null ? '' : stats ? excel : app];
   };
-  const withTime = (time) => (value) => `${glucose(value)}（${clock(time)}）`;
+  const withTime = (at) => (value) => `${glucose(value)}${at == null ? '' : `（${clock(at)}）`}`;
   const rows = [
     row('均值', stats?.mean, summary.mean),
-    row('最低', stats?.min, summary.min, stats ? withTime(stats.minAt) : glucose),
-    row('最高', stats?.max, summary.max, stats ? withTime(stats.maxAt) : glucose),
+    row('最低', stats?.min, summary.min, withTime(stats ? stats.minAt : summary.minAt)),
+    row('最高', stats?.max, summary.max, withTime(stats ? stats.maxAt : summary.maxAt)),
     row(`TIR（${range}）`, stats?.tir, summary.tir, percent),
     row(`TAR（>${target[1].toFixed(1)}）`, stats?.tar, summary.tar, percent),
     row(`TBR（<${target[0].toFixed(1)}）`, stats?.tbr, summary.tbr, percent),
@@ -92,6 +92,27 @@ export function glucoseSummary(record, samples) {
     : rows.some(([, , source]) => source === app) ? `血糖统计（mmol/L，APP 汇总值：当日无归档 Excel，目标 ${range}）`
       : `血糖统计（mmol/L，未记录，目标 ${range}）`;
   return { heading, rows };
+}
+
+// 每天最高值出现的小时分桶（Asia/Shanghai），按次数降序、小时升序取前 3；没有时刻就不输出。
+export function peakHours(peaks) {
+  const known = peaks.filter((at) => at != null);
+  const buckets = new Map();
+  for (const at of known) {
+    const hour = Number(clock(at).slice(0, 2));
+    buckets.set(hour, (buckets.get(hour) ?? 0) + 1);
+  }
+  const ranked = [...buckets].sort((left, right) => right[1] - left[1] || left[0] - right[0]).slice(0, 3);
+  return ranked.length ? `${ranked.map(([hour, count]) => `${String(hour).padStart(2, '0')} 点 ${count} 次`).join('、')}（${known.length} 天有时刻）` : null;
+}
+
+// 周极值文案：有采样点时 item 是 [时刻, 读数, 日期]，否则是 { record } 行并退回 APP 汇总的极值与时刻。
+export function extremeText(item, field, sampled) {
+  const reading = sampled ? item?.[1] : item?.record?.glucose?.[field];
+  if (reading == null) return '未记录';
+  if (sampled) return `${glucose(reading)} mmol/L（${item[2]} ${clock(item[0])}）`;
+  const at = item.record.glucose[`${field}At`];
+  return `${glucose(reading)} mmol/L（${item.record.date}${at == null ? '，时间未记录' : ` ${clock(at)}`}）`;
 }
 
 const usage = '用法：node apps/health-diary/report.mjs (--date YYYY-MM-DD | --week YYYY-Www 或 YYYY-MM-DD) [--out 文件] [--refresh]';
@@ -172,9 +193,9 @@ function weekReport(data, curves, start) {
     .reduce((best, row) => (better(row.record.glucose[field], best?.record?.glucose[field]) ? row : best), null);
   const low = samples.length ? samples.reduce((best, item) => (item[1] < best[1] ? item : best)) : pick('min', (a, b) => b == null || a < b);
   const high = samples.length ? samples.reduce((best, item) => (item[1] > best[1] ? item : best)) : pick('max', (a, b) => b == null || a > b);
-  const extreme = (item, field) => item == null ? '未记录' : samples.length ? `${glucose(item[1])} mmol/L（${item[2]} ${clock(item[0])}）`
-    : `${glucose(item.record[field])} mmol/L（${item.record.date}，时间未记录）`;
+  const extreme = (item, field) => extremeText(item, field, samples.length > 0);
   const { year, week } = isoWeek(dateMs(start));
+  const peaks = peakHours(rows.map((row) => (row.stats ? row.stats.maxAt : row.record?.glucose.maxAt)));
   return [
     `# 膳笺健康周报 · ${year}-W${String(week).padStart(2, '0')}（${days[0]} – ${days[6]}）`,
     table(['日期', '血糖均值', '最低', '最高', 'TIR', '体重（kg）', '花费（元）', '摄入（kcal）', '消耗（kcal）', '缺口（kcal）'], rows.map((row) => row.cells)),
@@ -186,6 +207,7 @@ function weekReport(data, curves, start) {
       `- 花费合计：${money(total(spent))} 元（${spent.length} 天有购物记录）`,
       `- 最高血糖：${extreme(high, 'max')}`,
       `- 最低血糖：${extreme(low, 'min')}`,
+      ...(peaks ? [`- 日最高值出现时段 Top 3：${peaks}`] : []),
     ].join('\n'),
   ];
 }

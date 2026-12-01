@@ -304,6 +304,21 @@ function purchasePanel() {
   </section>`;
 }
 
+function glucoseSummaryNote(summary) {
+  if (!summary) return '';
+  const percent = (value) => value == null ? null : `${value.toFixed(1)}%`;
+  const point = (label, value) => value == null ? null : `${label} ${value}`;
+  const parts = [
+    summary.min == null ? null : `最低 ${glucose(summary.min)}${summary.minAt == null ? '' : `（${clock(summary.minAt)}）`}`,
+    summary.max == null ? null : `最高 ${glucose(summary.max)}${summary.maxAt == null ? '' : `（${clock(summary.maxAt)}）`}`,
+    point('TIR', percent(summary.tir)), point('TAR', percent(summary.tar)), point('TBR', percent(summary.tbr)),
+    point('最大波动', summary.swing == null ? null : `${number(summary.swing)} mmol/L`),
+    point('标准差', summary.sd == null ? null : `${number(summary.sd)} mmol/L`),
+    point('变异系数', percent(summary.cv)),
+  ].filter(Boolean);
+  return parts.length ? `<p class="footnote">日汇总：${parts.join(' · ')}</p>` : '';
+}
+
 function dailyPage() {
   const day = days.get(date);
   const slots = day?.slots ?? slotNames.map((label) => ({ label, value: null }));
@@ -318,6 +333,7 @@ function dailyPage() {
       <section class="panel"><header class="panel-head"><h2>8 点血糖</h2><span class="small">mmol/L</span></header>
         <div class="slots">${slots.map(({ label, value }) => `<div class="slot ${value == null ? 'missing' : ''}"><span>${label}</span><strong>${glucose(value)}</strong></div>`).join('')}</div>
         ${slots.every((slot) => slot.value == null) ? '<p class="footnote">当天尚无 8 点血糖记录。单餐读数可在餐次详情查看。</p>' : ''}
+        ${glucoseSummaryNote(day?.glucose)}
       </section>
     </div></div>`;
 }
