@@ -69,12 +69,13 @@ const server = createServer(async (request, response) => {
       const asset = assets.get(url.pathname);
       if (asset) return write(response, 200, asset[1], await readFile(new URL(`./public/${asset[0]}`, import.meta.url), 'utf8'));
     }
-    if (request.method === 'POST' && ['/api/meals', '/api/refresh', '/api/catalog'].includes(url.pathname)) {
+    if (request.method === 'POST' && ['/api/meals', '/api/purchases', '/api/refresh', '/api/catalog'].includes(url.pathname)) {
       if (request.headers.origin !== localUrl || request.headers['content-type']?.split(';')[0] !== 'application/json') {
         return json(response, { error: '请在本机健康日记页面提交。' }, 403);
       }
       if (url.pathname === '/api/refresh') return json(response, await cache.load(true));
       if (url.pathname === '/api/catalog') return json(response, await cache.saveFood(await body(request)), 200);
+      if (url.pathname === '/api/purchases') return json(response, await cache.savePurchase(await body(request)), 201);
       return json(response, await cache.save(await body(request)), 201);
     }
     return json(response, { error: '页面不存在。' }, 404);

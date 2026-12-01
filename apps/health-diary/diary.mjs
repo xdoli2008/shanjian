@@ -3,6 +3,7 @@ import { createRecords, records, updateRecord, workbook } from './feishu.mjs';
 import { portionCost, servingsUsed } from './public/pricing.mjs';
 
 export const mealTypes = ['早餐', '午餐', '晚餐', '加餐'];
+export const purchaseCategories = ['食材', '主食', '零食', '饮料', '药品', '其他'];
 const slots = ['凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前'];
 const sampleFields = ['餐前血糖', '餐后1h', '餐后2h', '餐后3h', '餐后4h'];
 const num = (value) => {
@@ -61,8 +62,7 @@ function foodView(rec) {
 
 function catalogView(record) {
   return {
-    id: record.record_id, name: record['食物名称'], brand: record['品牌或规格'] || '',
-    unit: record['每份单位'] || '份', servingWeight: num(record['每份重量（g）']),
+    id: record.record_id, name: record['食物名称'], brand: record['品牌或规格'] || '',    unit: record['每份单位'] || '份', servingWeight: num(record['每份重量（g）']),
     energy: num(record['每份热量（kcal）']), carbs: num(record['每份碳水（g）']), fiber: num(record['每份纤维（g）']),
     price: num(record['最近购入价（元）']), packageCount: num(record['包装份数']), packageWeight: num(record['包装净重（g）']),
     nutrition: {
@@ -74,6 +74,14 @@ function catalogView(record) {
       },
     },
     note: String(record['来源和备注'] ?? '').replace(catalogKeyPattern, '').trim(),
+  };
+}
+
+function purchaseView(record) {
+  return {
+    id: record.record_id, date: dateOf(record['日期']), item: record['物品'] || '',
+    category: record['分类']?.[0] ?? '', amount: num(record['金额（元）']),
+    quantity: record['数量'] || '', note: withoutKey(record['备注']), source: record['录入来源'] || '',
   };
 }
 
@@ -116,8 +124,8 @@ function mealView(record, date, foods) {
 }
 
 export async function readDiary(previousWorkbooks = {}) {
-  const [dayRows, mealRows, foodRows, catalog] = await Promise.all([
-    records('每日总览'), records('餐次记录'), records('食物明细'), records('常吃食物'),
+  const [dayRows, mealRows, foodRows, catalog, purchaseRows] = await Promise.all([
+    records('每日总览'), records('餐次记录'), records('食物明细'), records('常吃食物'), records('购物记录'),
   ]);
   const dates = new Map();
   const days = dayRows.map((row) => {
@@ -137,7 +145,8 @@ export async function readDiary(previousWorkbooks = {}) {
     return mealView(row, date, foods.get(row.record_id) ?? []);
   }).filter((meal) => validDate(meal.date));
   const { workbooks, warnings } = await readWorkbooks(dayRows, previousWorkbooks);
-  return { days: days.filter((day) => validDate(day.date)), meals, catalog: catalog.filter((row) => row['食物名称']).map(catalogView), workbooks, warnings };
+  const purchases = purchaseRows.filter((row) => row['物品']).map(purchaseView).filter((purchase) => validDate(purchase.date));
+  return { days: days.filter((day) => validDate(day.date)), meals, catalog: catalog.filter((row) => row['食物名称']).map(catalogView), purchases, workbooks, warnings };
 }
 
 export function addCrossMealFlags(source) {
@@ -385,4 +394,35 @@ export async function saveCatalogFood(input) {
   const row = confirmed.find((item) => item.record_id === id && item['来源和备注']?.split('\n').includes(marker));
   if (!row) throw new Error('食品写入已提交，飞书暂未返回最新记录。请用当前表单重试。');
   return catalogView(row);
+}
+
+function validatePurchase(input) {
+  if (!input || !requestIdPattern.test(input.requestId)) wrong('保存请求编号无效。');
+  if (!validDate(input.date)) wrong('请选择有效的购买日期。');
+  const amount = optionalNumber(input.amount, '金额');
+  if (amount == null) wrong('请填写金额。');
+  if (input.category && !purchaseCategories.includes(input.category)) wrong('请选择有效的分类。');
+  return {
+    date: input.date, item: max(input.item, 100, '物品', true), category: input.category ?? '',
+    amount: Math.round(amount * 100) / 100, quantity: max(input.quantity, 32, '数量'),
+    note: [max(input.note, 400, '备注'), `${noteKey}：${input.requestId}`].filter(Boolean).join('\n'),
+  };
+}
+
+export async function savePurchase(input) {
+  const data = validatePurchase(input);
+  const marker = data.note.split('\n').at(-1);
+  const findSaved = async () => (await records('购物记录', [['备注', 'intersects', marker]]))
+    .find((row) => row['备注']?.split('\n').includes(marker));
+  let row = await findSaved();
+  if (!row) {
+    const [id] = await createRecords('购物记录', [assigned({
+      '物品': data.item, '日期': `${data.date}T00:00:00+08:00`, '分类': data.category ? [data.category] : null,
+      '金额（元）': data.amount, '数量': data.quantity || null, '备注': data.note, '录入来源': '网页录入',
+    })]);
+    row = await findSaved();
+    // 飞书写入后索引有延迟；回执已给出编号时按已提交内容返回，下次整体同步再校正。
+    if (!row) return { id, date: data.date, item: data.item, category: data.category, amount: data.amount, quantity: data.quantity, note: withoutKey(data.note), source: '网页录入' };
+  }
+  return purchaseView(row);
 }

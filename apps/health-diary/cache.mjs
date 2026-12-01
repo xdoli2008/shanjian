@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCatalogFood, saveMeal } from './diary.mjs';
+import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCatalogFood, saveMeal, savePurchase } from './diary.mjs';
 
 // 快照结构变更时递增，让旧缓存整体重新同步。
 const version = 2;
 const empty = () => ({ version, snapshot: null, attemptedDay: null, syncedAt: null, error: null });
 
 export function createDiaryCache({
-  location, now = Date.now, syncDiary = readDiary, writeMeal = saveMeal, confirmMeal = readMealUpdate,
+  location, now = Date.now, syncDiary = readDiary, writeMeal = saveMeal, confirmMeal = readMealUpdate, writePurchase = savePurchase,
 }) {
   let ready;
   let file;
@@ -25,7 +25,7 @@ export function createDiaryCache({
         const diary = next?.snapshot;
         if (next?.version !== version || (diary !== null && (
           !Array.isArray(diary?.days) || !Array.isArray(diary.meals)
-          || !diary.workbooks || !Array.isArray(diary.warnings)
+          || !diary.workbooks || !Array.isArray(diary.warnings) || !Array.isArray(diary.purchases)
         ))) throw new Error('文件损坏或版本不兼容');
         state = next;
       } catch (error) {
@@ -70,6 +70,7 @@ export function createDiaryCache({
     const diary = snapshot();
     return {
       today: dayOf(now()), days: diary.days, meals: addCrossMealFlags(diary.meals), catalog: diary.catalog ?? [],
+      purchases: diary.purchases,
       sync: { syncedAt: state.syncedAt, error: state.error, storageError, warnings: diary.warnings },
     };
   }
@@ -132,5 +133,17 @@ export function createDiaryCache({
     });
   }
 
-  return { load, curve, save, saveFood };
+  async function savePurchase(input) {
+    await initialize();
+    return serialize(async () => {
+      const item = await writePurchase(input);
+      if (state.snapshot) {
+        const purchases = state.snapshot.purchases.filter((purchase) => purchase.id !== item.id);
+        await commit({ ...state, snapshot: { ...state.snapshot, purchases: [...purchases, item] } });
+      }
+      return { item, diary: state.snapshot ? result() : null };
+    });
+  }
+
+  return { load, curve, save, saveFood, savePurchase };
 }

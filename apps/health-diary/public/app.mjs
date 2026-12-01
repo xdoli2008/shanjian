@@ -8,6 +8,7 @@ const formDialog = $('#form-dialog');
 const dayMs = 86400000;
 const hourMs = 3600000;
 const kinds = ['早餐', '午餐', '晚餐', '加餐'];
+const purchaseCategories = ['食材', '主食', '零食', '饮料', '药品', '其他'];
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const slotNames = ['凌晨', '早餐前', '早餐后 2 小时', '午餐前', '午餐后 2 小时', '晚餐前', '晚餐后 2 小时', '睡前'];
 const kindStyle = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -55,6 +56,7 @@ let initialMeal = search.get('meal');
 let data;
 let days = new Map();
 let mealsByDate = new Map();
+let purchasesByDate = new Map();
 let selectedMeal;
 let fetchCounter = 0;
 let noticeTimer;
@@ -69,6 +71,7 @@ $('.source-icon').innerHTML = icon('book');
 $('#refresh').insertAdjacentHTML('afterbegin', icon('refresh'));
 $('#refresh').addEventListener('click', () => { load(true); });
 $('#create-meal').addEventListener('click', () => openForm());
+$('#create-purchase').addEventListener('click', () => openPurchaseForm());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refreshAfterMidnight();
 });
@@ -103,7 +106,13 @@ function applyDiary(incoming) {
     if (!mealsByDate.has(meal.date)) mealsByDate.set(meal.date, []);
     mealsByDate.get(meal.date).push(meal);
   }
+  purchasesByDate = new Map();
+  for (const item of data.purchases) {
+    if (!purchasesByDate.has(item.date)) purchasesByDate.set(item.date, []);
+    purchasesByDate.get(item.date).push(item);
+  }
   $('#create-meal').disabled = false;
+  $('#create-purchase').disabled = false;
   updateStatus(incoming.sync);
 }
 
@@ -172,7 +181,7 @@ function navigate(view, day) {
 function range() {
   if (mode === 'day') return [date, date];
   if (mode === 'week') {
-    const start = addDay(date, -((new Date(dateMs(date)).getUTCDay() + 6) % 7));
+    const start = weekStart(date);
     return [start, addDay(start, 6)];
   }
   const start = `${date.slice(0, 7)}-01`;
@@ -188,16 +197,19 @@ function shift(direction) {
   return isoDay(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + direction, 1));
 }
 
-function daysFrom(start, end) {
+const daysFrom = (start, end) => {
   const dates = [];
   for (let at = dateMs(start); at <= dateMs(end); at += dayMs) dates.push(isoDay(at));
   return dates;
-}
+};
+const weekStart = (dateKey) => addDay(dateKey, -((new Date(dateMs(dateKey)).getUTCDay() + 6) % 7));
 
 function knownSum(values) {
   const known = values.filter((value) => value != null);
   return known.length ? known.reduce((sum, value) => sum + value, 0) : null;
 }
+
+const sumAmount = (items) => knownSum(items.map((item) => item.amount));
 
 const dietOn = (dateKey) => mealsByDate.get(dateKey) ?? [];
 const energyOn = (dateKey) => days.get(dateKey)?.energy ?? knownSum(dietOn(dateKey).map((meal) => meal.energy));
@@ -279,12 +291,25 @@ function activityInfo(exercises, note = '') {
     ${note ? `<p class="small">${escape(note)}</p>` : ''}</div>`;
 }
 
+function purchasePanel() {
+  const items = purchasesByDate.get(date) ?? [];
+  const start = weekStart(date);
+  const weekTotal = sumAmount(daysFrom(start, addDay(start, 6)).flatMap((key) => purchasesByDate.get(key) ?? []));
+  return `<section class="panel" aria-label="购物花费"><header class="panel-head"><h2>购物花费</h2>
+    <span class="small">当日 ${yuan(sumAmount(items))} 元 · 本周 ${yuan(weekTotal)} 元</span></header>
+    ${items.length ? `<div class="activity-list">${items.map((item) => `<div class="activity-line">
+      <strong>${escape(item.item)}</strong><span>${escape(item.category || '未分类')}${item.quantity ? ` · ${escape(item.quantity)}` : ''} · ¥${yuan(item.amount)}</span>
+      ${item.note ? `<p>${escape(item.note)}</p>` : ''}</div>`).join('')}</div>` : '<p class="footnote">当天暂无花费记录。</p>'}
+  </section>`;
+}
+
 function dailyPage() {
   const day = days.get(date);
   const slots = day?.slots ?? slotNames.map((label) => ({ label, value: null }));
   const glucoseStatus = day?.glucose.count ? `${number(day.glucose.count)} 个采样点${day.glucose.until ? ` · 截至 ${clock(day.glucose.until)}` : ''}` : 'mmol/L';
   return `<div class="day-columns"><div class="stack">
     ${mealList(dietOn(date))}
+    ${purchasePanel()}
     <section class="panel"><header class="panel-head"><h2>活动记录</h2></header><div id="day-activity">${activityInfo([], day?.activity.note)}</div></section>
     </div><div class="stack">
       <section class="panel"><header class="panel-head"><h2>日内血糖</h2><span class="small">${glucoseStatus}</span></header>
@@ -739,7 +764,6 @@ function openCatalogForm(entry) {
     <div class="form-end"><button class="button" type="button" data-action="close-form">取消</button><button class="button primary" type="submit">保存食品</button></div></form>`;
   const form = $('#catalog-form', formDialog);
   const requestId = crypto.randomUUID();
-  let retryPayload;
   const valuesOfForm = () => {
     const values = Object.fromEntries(new FormData(form));
     for (const name of ['servingWeight', 'price', 'packageCount', 'packageWeight', 'energy', 'carbs', 'fiber']) {
@@ -752,38 +776,85 @@ function openCatalogForm(entry) {
     $('output', form).textContent = cost == null ? '每份成本 —' : `每份成本 ¥${unitYuan.format(cost)}`;
   };
   form.addEventListener('input', preview);
-  form.addEventListener('submit', async (event) => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (form.dataset.sending) return;
-    const payload = retryPayload ?? valuesOfForm();
-    const submit = $('[type="submit"]', form);
-    const warning = $('.error', form);
-    warning.hidden = true;
-    form.dataset.sending = 'true';
-    for (const field of form.elements) field.disabled = true;
-    submit.textContent = '正在保存…';
-    try {
-      const saved = await request('/api/catalog', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-      });
-      formDialog.close();
+    submitDialog(form, '/api/catalog', valuesOfForm, '保存食品', (saved) => {
       if (saved.diary) {
         applyDiary(saved.diary);
         showPage();
       }
       flash(saved.diary?.sync.storageError || '已保存到飞书食品库。');
-    } catch (error) {
-      retryPayload = error.status === 400 || error.status === 403 ? undefined : payload;
-      warning.hidden = false;
-      warning.textContent = error.message;
-    } finally {
-      delete form.dataset.sending;
-      for (const field of form.elements) field.disabled = Boolean(retryPayload);
-      submit.disabled = false;
-      submit.textContent = retryPayload ? '重新保存' : '保存食品';
-    }
+    });
   });
   preview();
+  formDialog.showModal();
+  formDialog.scrollTop = 0;
+}
+
+// 飞书回执不明时沿用同一份请求内容重试，靠录入编号幂等避免重复写入。
+async function submitDialog(form, url, payloadOf, label, onSaved) {
+  if (form.dataset.sending) return;
+  const payload = form.retry ?? payloadOf();
+  const submit = $('[type="submit"]', form);
+  const warning = $('.error', form);
+  warning.hidden = true;
+  form.dataset.sending = 'true';
+  for (const field of form.elements) field.disabled = true;
+  submit.textContent = '正在保存…';
+  try {
+    const saved = await request(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    formDialog.close();
+    onSaved(saved, payload);
+  } catch (error) {
+    form.retry = error.status === 400 || error.status === 403 ? undefined : payload;
+    warning.hidden = false;
+    warning.textContent = error.message;
+  } finally {
+    delete form.dataset.sending;
+    for (const field of form.elements) field.disabled = Boolean(form.retry);
+    submit.disabled = false;
+    submit.textContent = form.retry ? '重新保存' : label;
+  }
+}
+
+function openPurchaseForm() {
+  refreshAfterMidnight();
+  const formDate = date === data.today ? shanghaiDay.format(Date.now()) : date;
+  formDialog.innerHTML = `<div class="dialog-head"><div><p class="small">保存到飞书购物记录</p><h2 id="form-title">记一笔花费</h2></div>
+    <button class="button square" data-action="close-form" aria-label="关闭录入">${icon('close')}</button></div>
+    <form class="dialog-body" id="purchase-form">
+    <div class="form-grid">
+      <label>日期<input name="date" type="date" value="${formDate}" required></label>
+      <label>物品<input name="item" maxlength="100" required placeholder="例如 周末超市采购"></label>
+      <label>分类<select name="category"><option value="">不选</option>${purchaseCategories.map((kind) => `<option>${kind}</option>`).join('')}</select></label>
+    </div><div class="form-grid two">
+      <label>金额（元）<input name="amount" type="number" inputmode="decimal" min="0" max="999999" step=".01" required></label>
+      <label>数量<input name="quantity" maxlength="32" placeholder="如 2 斤、1 袋"></label>
+    </div>
+    <label>备注<textarea name="note" rows="2" maxlength="400"></textarea></label>
+    <p class="error" role="alert" hidden></p>
+    <div class="form-end"><button class="button" type="button" data-action="close-form">取消</button><button class="button primary" type="submit">保存到飞书</button></div></form>`;
+  const form = $('#purchase-form', formDialog);
+  const requestId = crypto.randomUUID();
+  const valuesOfForm = () => {
+    const values = Object.fromEntries(new FormData(form));
+    return {
+      requestId, date: values.date, item: values.item, category: values.category || null,
+      amount: values.amount === '' ? null : Number(values.amount), quantity: values.quantity, note: values.note,
+    };
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitDialog(form, '/api/purchases', valuesOfForm, '保存到飞书', (saved, payload) => {
+      if (saved.diary) {
+        applyDiary(saved.diary);
+        navigate('day', payload.date);
+      }
+      flash(saved.diary?.sync.storageError || '已保存到飞书购物记录。');
+    });
+  });
   formDialog.showModal();
   formDialog.scrollTop = 0;
 }

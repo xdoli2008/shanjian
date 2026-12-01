@@ -9,7 +9,7 @@ const date = '2026-11-28';
 const sampleTime = Date.parse(`${date}T08:59:00+08:00`);
 const activity = { note: '' };
 const original = {
-  days: [{ date, activity }], meals: [], warnings: [],
+  days: [{ date, activity }], meals: [], purchases: [], warnings: [],
   workbooks: { source: { byDate: { [date]: [[sampleTime, 5.6]] }, exercises: [] } },
 };
 
@@ -109,5 +109,21 @@ test('a confirmed meal patches the existing cache without running a full sync', 
   assert.equal(saved.diary.sync.syncedAt, before.sync.syncedAt);
   const reopened = await createDiaryCache(dependency).load();
   assert.equal(reopened.meals[0].id, meal.id);
+  assert.equal(syncDiary.mock.callCount(), 1);
+});
+
+test('a confirmed purchase patches the existing cache without running a full sync', async (t) => {
+  const location = await cacheFile(t);
+  const syncDiary = t.mock.fn(async () => original);
+  const item = { id: 'recBuy', date, item: '西兰花', category: '食材', amount: 6.5 };
+  const dependency = { location, now: () => sampleTime, syncDiary, writePurchase: async () => item };
+  const store = createDiaryCache(dependency);
+  const before = await store.load();
+  assert.deepEqual(before.purchases, []);
+  const saved = await store.savePurchase({});
+  assert.equal(saved.diary.purchases[0].id, item.id);
+  assert.equal(saved.diary.sync.syncedAt, before.sync.syncedAt);
+  const reopened = await createDiaryCache(dependency).load();
+  assert.deepEqual(reopened.purchases, [item]);
   assert.equal(syncDiary.mock.callCount(), 1);
 });

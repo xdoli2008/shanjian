@@ -20,6 +20,7 @@ const fields = {
     '每份纤维（g）', '来源和备注', '最近购入价（元）', '包装份数', '包装净重（g）',
     '配料表', '营养资料来源', '每100g能量（kcal）', '每100g蛋白质（g）', '每100g脂肪（g）',
     '每100g碳水（g）', '每100g膳食纤维（g）', '每100g钠（mg）'],
+  '购物记录': ['物品', '日期', '分类', '金额（元）', '数量', '备注', '录入来源'],
 };
 const env = { ...process.env, LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1', LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1' };
 
