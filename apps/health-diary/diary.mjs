@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createRecords, records, updateRecord, workbook } from './feishu.mjs';
+import { glucoseStats, mergedSamples } from './glucose.mjs';
 import { portionCost, servingsUsed } from './public/pricing.mjs';
 
 export const mealTypes = ['早餐', '午餐', '晚餐', '加餐'];
@@ -54,6 +55,14 @@ function dayView(record) {
       afterGlucose: num(record['运动后血糖（mmol/L）']), afterAt: stamp(record['运动后血糖时间']),
     },
   };
+}
+
+// 有采样点就整体改用采样点统计（均值、极值及时刻、点数、TIR/TAR/TBR、波动、标准差、变异系数），统计截至时间仍用 APP 汇总。
+export function withGlucoseStats(day, samples) {
+  const stats = glucoseStats(samples);
+  if (!stats || !day.glucose) return day;
+  const { mean, min, max, minAt, maxAt, count, tir, tar, tbr, swing, sd, cv } = stats;
+  return { ...day, glucose: { ...day.glucose, mean, min, max, minAt, maxAt, count, tir, tar, tbr, swing, sd, cv } };
 }
 
 function foodView(rec) {
@@ -224,7 +233,6 @@ async function readWorkbooks(days, previous) {
 export function readCurve(date, diary) {
   const start = withTime(date, '00:00');
   const end = start + 86400000;
-  const samples = new Map();
   const exercises = new Map();
   const warnings = [...diary.warnings];
   const addExercise = (exercise) => {
@@ -232,17 +240,8 @@ export function readCurve(date, diary) {
     const key = `${exercise.start}:${exercise.end}`;
     if (!exercises.has(key)) exercises.set(key, exercise);
   };
-  const conflicts = new Set();
+  const { samples, conflicts } = mergedSamples(date, diary.workbooks);
   for (const source of Object.values(diary.workbooks)) {
-    for (const [at, value] of source.byDate[date] ?? []) {
-      if (conflicts.has(at)) continue;
-      if (samples.has(at) && samples.get(at) !== value) {
-        conflicts.add(at);
-        samples.delete(at);
-      } else {
-        samples.set(at, value);
-      }
-    }
     for (const exercise of source.exercises) {
       addExercise({ ...exercise, energy: num(exercise.energy), source: '血糖 Excel' });
     }
@@ -253,7 +252,7 @@ export function readCurve(date, diary) {
     for (const exercise of noteExercises(day)) addExercise(exercise);
   }
   return {
-    date, samples: [...samples].sort(([a], [b]) => a - b),
+    date, samples,
     exercises: [...exercises.values()].sort((a, b) => a.start - b.start), warnings,
   };
 }

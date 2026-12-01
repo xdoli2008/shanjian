@@ -77,9 +77,11 @@ svg { display: block; }
 .meal-icon.snack { background: #f3ebf5; color: #765483; }
 .metric-title { color: var(--quiet); font-size: 13px; font-weight: 650; white-space: nowrap; }
 .metric-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-variant-numeric: tabular-nums; }
-.metric-value strong { font-size: clamp(22px, 2.6vw, 31px); line-height: 1.2; margin-block: 3px 1px; font-weight: 760; letter-spacing: -.035em; }
+.metric-value strong { font-size: clamp(22px, 2.6vw, 31px); line-height: 1.2; margin-block: 3px 1px; font-weight: 760; letter-spacing: -.035em; white-space: nowrap; }
+.metric-value strong.is-text { font-size: 20px; letter-spacing: 0; }
+.nowrap { white-space: nowrap; }
 .metric-value span, .metric-note { color: var(--muted); font-size: 12px; }
-.metric-note { margin-top: 2px; overflow-wrap: anywhere; }
+.metric-note { margin-top: 2px; overflow-wrap: anywhere; text-wrap: pretty; }
 .day-columns { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: 17px; align-items: start; }
 .stack { display: grid; gap: 16px; min-width: 0; }
 .panel { border: 1px solid var(--line); border-radius: var(--round); background: var(--paper); min-width: 0; overflow: clip; }

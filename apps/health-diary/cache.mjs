@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCatalogFood, saveMeal, savePurchase } from './diary.mjs';
+import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCatalogFood, saveMeal, savePurchase, withGlucoseStats } from './diary.mjs';
+import { mergedSamples } from './glucose.mjs';
 import { localBinding } from './feishu.mjs';
 
 // 快照结构变更时递增，让旧缓存整体重新同步。
@@ -78,8 +79,10 @@ export function createDiaryCache({
 
   function result() {
     const diary = snapshot();
+    // 采样点统计在读取时从快照里的曲线算出，不落盘，和 report.mjs 用同一套函数。
+    const days = diary.days.map((day) => withGlucoseStats(day, mergedSamples(day.date, diary.workbooks).samples));
     return {
-      today: dayOf(now()), days: diary.days, meals: addCrossMealFlags(diary.meals), catalog: diary.catalog ?? [],
+      today: dayOf(now()), days, meals: addCrossMealFlags(diary.meals), catalog: diary.catalog ?? [],
       purchases: diary.purchases,
       sync: { syncedAt: state.syncedAt, error: state.error, storageError, warnings: diary.warnings },
     };

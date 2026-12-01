@@ -4,10 +4,10 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDiaryCache, defaultCacheLocation } from './cache.mjs';
 import { validDate } from './diary.mjs';
+import { glucoseStats, target } from './glucose.mjs';
 import { dietCost } from './public/pricing.mjs';
 
 const dayMs = 86400000;
-const target = [3.9, 10.0];
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const time = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
@@ -50,22 +50,6 @@ function weekStart(value) {
   return isoDay(dateMs(value) - ((new Date(dateMs(value)).getUTCDay() + 6) % 7) * dayMs);
 }
 
-function glucoseStats(samples) {
-  if (!samples.length) return null;
-  const values = samples.map(([, value]) => value);
-  const mean = average(values);
-  const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
-  const share = (test) => (values.filter(test).length / values.length) * 100;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const at = (value) => samples.find(([, reading]) => reading === value)[0];
-  return {
-    mean, min, max, minAt: at(min), maxAt: at(max), count: values.length, sd, cv: mean ? (sd / mean) * 100 : null,
-    tir: share((value) => value >= target[0] && value <= target[1]), tar: share((value) => value > target[1]),
-    tbr: share((value) => value < target[0]),
-  };
-}
-
 // 三层取数：有归档 Excel 就按采样点计算；没有就用每日总览里的 APP 汇总字段；两者都没有写未记录。
 export function glucoseSummary(record, samples) {
   const stats = glucoseStats(samples);
@@ -82,7 +66,7 @@ export function glucoseSummary(record, samples) {
     row(`TIR（${range}）`, stats?.tir, summary.tir, percent),
     row(`TAR（>${target[1].toFixed(1)}）`, stats?.tar, summary.tar, percent),
     row(`TBR（<${target[0].toFixed(1)}）`, stats?.tbr, summary.tbr, percent),
-    row('最大波动', stats && stats.max - stats.min, summary.swing),
+    row('最大波动', stats?.swing, summary.swing),
     row('标准差', stats?.sd, summary.sd),
     row('变异系数', stats?.cv, summary.cv, percent),
     row('血糖监测点数', stats?.count, summary.count, String),

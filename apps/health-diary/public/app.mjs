@@ -38,6 +38,8 @@ const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
 const times = (value) => value == null ? '—' : clock(value);
 const present = (value, unit) => value == null ? '—' : `${number(value)} ${unit}`;
 const yuan = (value) => value == null ? '—' : `${value.toFixed(2)}`;
+// 汇总类 mmol/L 指标固定 1 位小数；原始读数仍用 glucose()。
+const mmol = (value) => value == null ? '—' : value.toFixed(1);
 const unitYuan = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const dateMs = (date) => Date.parse(`${date}T00:00:00Z`);
 const localMidnight = (date) => Date.parse(`${date}T00:00:00+08:00`);
@@ -214,10 +216,10 @@ const sumAmount = (items) => knownSum(items.map((item) => item.amount));
 const dietOn = (dateKey) => mealsByDate.get(dateKey) ?? [];
 const energyOn = (dateKey) => days.get(dateKey)?.energy ?? knownSum(dietOn(dateKey).map((meal) => meal.energy));
 
-function metric(symbol, title, value, unit, explanation) {
+function metric(symbol, title, value, unit, explanation, text = false) {
   return `<article class="metric">
     <span class="metric-icon ${symbol}">${icon(symbol)}</span>
-    <div><p class="metric-title">${title}</p><div class="metric-value"><strong>${value}</strong>${unit ? `<span>${unit}</span>` : ''}</div>
+    <div><p class="metric-title">${title}</p><div class="metric-value"><strong${text ? ' class="is-text"' : ''}>${value}</strong>${unit ? `<span>${unit}</span>` : ''}</div>
     <p class="metric-note">${explanation}</p></div>
   </article>`;
 }
@@ -229,16 +231,16 @@ function summary(dates) {
     const readings = day?.glucose;
     const mealCount = diet.length ? `已记录 ${diet.length} 餐` : '暂无餐次';
     const glucoseNote = readings?.min != null && readings?.max != null
-      ? `范围 ${glucose(readings.min)}–${glucose(readings.max)}` : '按飞书日汇总';
+      ? `范围 ${mmol(readings.min)}–${mmol(readings.max)}` : '按飞书日汇总';
     const budget = dailyBudget(diet, day?.complete);
     const weight = day?.weightKg;
-    const weightNote = weight == null ? '当天没有称重记录' : day.weighedAt == null ? '称重时间未记' : `称重于 ${clock(day.weighedAt)}`;
+    const weightNote = weight == null ? '无称重' : day.weighedAt == null ? '时间未记' : `称重 ${clock(day.weighedAt)}`;
     return `<div class="summary with-budget">
       ${metric('food', day?.complete ? '全天摄入' : '已记录摄入', number(energyOn(date)), 'kcal', mealCount)}
-      ${metric('glucose', '当天血糖均值', glucose(readings?.mean), 'mmol/L', glucoseNote)}
+      ${metric('glucose', '当天血糖均值', mmol(readings?.mean), 'mmol/L', glucoseNote)}
       ${metric('activity', '活动时长', number(day?.activity.minutes), '分钟', day?.activity.steps == null ? '步数未记录' : `${number(day.activity.steps)} 步`)}
       ${metric('budget', '已知饮食成本', yuan(budget.cost), '元', `目标 &lt; ${dailyLimit} 元 · ${budget.status}`)}
-      ${metric('weight', '体重', weight == null ? '未称重' : number(weight), weight == null ? '' : 'kg', weightNote)}
+      ${metric('weight', '体重', weight == null ? '未称重' : number(weight), weight == null ? '' : 'kg', weightNote, weight == null)}
     </div>`;
   }
   const energy = dates.map(energyOn);
@@ -246,7 +248,7 @@ function summary(dates) {
   const active = dates.map((day) => days.get(day)?.activity.minutes);
   return `<div class="summary">
     ${metric('food', '已记录摄入', number(knownSum(energy)), 'kcal', `${energy.filter((value) => value != null).length} 天有热量记录`)}
-    ${metric('glucose', '日均血糖的平均', glucose(means.length ? means.reduce((sum, value) => sum + value, 0) / means.length : null), 'mmol/L', `${means.length} 天有日均记录`)}
+    ${metric('glucose', '日均血糖的平均', mmol(means.length ? means.reduce((sum, value) => sum + value, 0) / means.length : null), 'mmol/L', `${means.length} 天有日均记录`)}
     ${metric('activity', '累计活动时长', number(knownSum(active)), '分钟', `${active.filter((value) => value != null).length} 天有活动记录`)}
   </div>`;
 }
@@ -304,19 +306,20 @@ function purchasePanel() {
   </section>`;
 }
 
+// mmol/L 一位小数、百分比一位小数带 %，每项整体不换行。
 function glucoseSummaryNote(summary) {
   if (!summary) return '';
   const percent = (value) => value == null ? null : `${value.toFixed(1)}%`;
   const point = (label, value) => value == null ? null : `${label} ${value}`;
   const parts = [
-    summary.min == null ? null : `最低 ${glucose(summary.min)}${summary.minAt == null ? '' : `（${clock(summary.minAt)}）`}`,
-    summary.max == null ? null : `最高 ${glucose(summary.max)}${summary.maxAt == null ? '' : `（${clock(summary.maxAt)}）`}`,
+    summary.min == null ? null : `最低 ${mmol(summary.min)}${summary.minAt == null ? '' : `（${clock(summary.minAt)}）`}`,
+    summary.max == null ? null : `最高 ${mmol(summary.max)}${summary.maxAt == null ? '' : `（${clock(summary.maxAt)}）`}`,
     point('TIR', percent(summary.tir)), point('TAR', percent(summary.tar)), point('TBR', percent(summary.tbr)),
-    point('最大波动', summary.swing == null ? null : `${number(summary.swing)} mmol/L`),
-    point('标准差', summary.sd == null ? null : `${number(summary.sd)} mmol/L`),
+    point('最大波动', summary.swing == null ? null : `${mmol(summary.swing)} mmol/L`),
+    point('标准差', summary.sd == null ? null : `${mmol(summary.sd)} mmol/L`),
     point('变异系数', percent(summary.cv)),
   ].filter(Boolean);
-  return parts.length ? `<p class="footnote">日汇总：${parts.join(' · ')}</p>` : '';
+  return parts.length ? `<p class="footnote">日汇总：${parts.map((part) => `<span class="nowrap">${part}</span>`).join(' · ')}</p>` : '';
 }
 
 function dailyPage() {

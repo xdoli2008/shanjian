@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -90,6 +90,19 @@ test('cold-start failure does not sync on every page request', async (t) => {
   assert.equal(syncDiary.mock.callCount(), 1);
   await assert.rejects(store.load(true), /离线/);
   assert.equal(syncDiary.mock.callCount(), 2);
+});
+
+test('daily glucose statistics are derived from cached curves on read without touching the stored snapshot', async (t) => {
+  const path = await cacheFile(t);
+  const appDay = { date, activity, glucose: { mean: 7.4, until: sampleTime, tir: 97.9, tar: null, tbr: null, swing: null, sd: null, cv: null } };
+  const other = { date: '2026-11-27', glucose: { mean: 6.5, until: null, tir: 93.1, tar: 2, tbr: 0, swing: 5, sd: 1.1, cv: 16 } };
+  const dependency = { location: path, now: () => sampleTime, syncDiary: async () => ({ ...original, days: [appDay, other] }) };
+  const [computed, untouched] = (await createDiaryCache(dependency).load()).days;
+  assert.deepEqual([computed.glucose.mean, computed.glucose.min, computed.glucose.max, computed.glucose.count], [5.6, 5.6, 5.6, 1]);
+  assert.deepEqual([computed.glucose.tir, computed.glucose.tar, computed.glucose.tbr, computed.glucose.swing, computed.glucose.sd, computed.glucose.cv], [100, 0, 0, 0, 0, 0]);
+  assert.equal(computed.glucose.until, sampleTime);
+  assert.deepEqual(untouched, other);
+  assert.equal(JSON.parse(await readFile(path(), 'utf8')).snapshot.days[0].glucose.tir, 97.9);
 });
 
 test('a confirmed meal patches the existing cache without running a full sync', async (t) => {
