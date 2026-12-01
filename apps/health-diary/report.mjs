@@ -1,5 +1,7 @@
 // 日报/周报导出：复用本机缓存的快照与曲线，只做数据与趋势陈述，不含任何医疗建议。
 import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createDiaryCache, defaultCacheLocation } from './cache.mjs';
 import { validDate } from './diary.mjs';
 import { dietCost } from './public/pricing.mjs';
@@ -23,6 +25,9 @@ const signed = (value) => value == null ? '未记录' : `${value > 0 ? '+' : ''}
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((row) => `| ${row.join(' | ')} |`)].join('\n');
 const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 const total = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+const range = `${target[0].toFixed(1)}–${target[1].toFixed(1)}`;
+const excel = 'Excel 采样';
+const app = 'APP 汇总值';
 
 function isoWeek(at) {
   const thursday = at - ((new Date(at).getUTCDay() + 6) % 7) * dayMs + 3 * dayMs;
@@ -61,6 +66,34 @@ function glucoseStats(samples) {
   };
 }
 
+// 三层取数：有归档 Excel 就按采样点计算；没有就用每日总览里的 APP 汇总字段；两者都没有写未记录。
+export function glucoseSummary(record, samples) {
+  const stats = glucoseStats(samples);
+  const summary = record?.glucose ?? {};
+  const row = (label, computed, field, format = glucose) => {
+    const value = stats ? computed : field;
+    return [label, value == null ? '未记录' : format(value), value == null ? '' : stats ? excel : app];
+  };
+  const withTime = (time) => (value) => `${glucose(value)}（${clock(time)}）`;
+  const rows = [
+    row('均值', stats?.mean, summary.mean),
+    row('最低', stats?.min, summary.min, stats ? withTime(stats.minAt) : glucose),
+    row('最高', stats?.max, summary.max, stats ? withTime(stats.maxAt) : glucose),
+    row(`TIR（${range}）`, stats?.tir, summary.tir, percent),
+    row(`TAR（>${target[1].toFixed(1)}）`, stats?.tar, summary.tar, percent),
+    row(`TBR（<${target[0].toFixed(1)}）`, stats?.tbr, summary.tbr, percent),
+    row('最大波动', stats && stats.max - stats.min, summary.swing),
+    row('标准差', stats?.sd, summary.sd),
+    row('变异系数', stats?.cv, summary.cv, percent),
+    row('血糖监测点数', stats?.count, summary.count, String),
+    ['血糖统计截至', stamp(summary.until), summary.until == null ? '' : app],
+  ];
+  const heading = stats ? `连续血糖统计（mmol/L，按归档 Excel 采样点计算，目标 ${range}）`
+    : rows.some(([, , source]) => source === app) ? `血糖统计（mmol/L，APP 汇总值：当日无归档 Excel，目标 ${range}）`
+      : `血糖统计（mmol/L，未记录，目标 ${range}）`;
+  return { heading, rows };
+}
+
 const usage = '用法：node apps/health-diary/report.mjs (--date YYYY-MM-DD | --week YYYY-Www 或 YYYY-MM-DD) [--out 文件] [--refresh]';
 
 function parse(argv) {
@@ -81,30 +114,18 @@ function dayReport(data, curves, key) {
   const record = data.days.find((item) => item.date === key);
   const meals = data.meals.filter((meal) => meal.date === key).sort((left, right) => (left.ate ?? Infinity) - (right.ate ?? Infinity));
   const purchases = data.purchases.filter((item) => item.date === key);
-  const stats = glucoseStats(curves.get(key).samples);
   const slots = record?.slots ?? Array.from({ length: 8 }, () => ({ value: null }));
   // 与网页一致：当天未确认完整时，全天摄入公式为空，按已记录餐次之和显示。
   const energy = record?.energy ?? total(meals.map((meal) => meal.energy));
+  const summary = glucoseSummary(record, curves.get(key).samples);
   return [
     `# 膳笺健康日报 · ${key}（${weekday(key)}）`,
     `饮食记录状态：${record?.complete ? '已记完整' : '未确认完整，摄入与缺口按已记录值显示'}`,
     '## 血糖',
     '### 8 点血糖（mmol/L）',
     table(['凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前'], [slots.map((slot) => glucose(slot.value))]),
-    '### 连续血糖统计（mmol/L，来自已归档的血糖 Excel）',
-    table(['指标', '值'], [
-      ['均值', glucose(stats?.mean ?? record?.glucose.mean)],
-      ['最低', stats ? `${glucose(stats.min)}（${clock(stats.minAt)}）` : glucose(record?.glucose.min)],
-      ['最高', stats ? `${glucose(stats.max)}（${clock(stats.maxAt)}）` : glucose(record?.glucose.max)],
-      [`TIR（${target.map((value) => value.toFixed(1)).join('–')}）`, percent(stats?.tir)],
-      [`TAR（>${target[1].toFixed(1)}）`, percent(stats?.tar)],
-      [`TBR（<${target[0].toFixed(1)}）`, percent(stats?.tbr)],
-      ['最大波动', stats ? (stats.max - stats.min).toFixed(1) : '未记录'],
-      ['标准差', glucose(stats?.sd)],
-      ['变异系数', percent(stats?.cv)],
-      ['血糖监测点数', String(stats?.count ?? record?.glucose.count ?? '未记录')],
-      ['血糖统计截至', stamp(record?.glucose.until)],
-    ]),
+    `### ${summary.heading}`,
+    table(['指标', '值', '来源'], summary.rows),
     '## 体重',
     table(['体重（kg）', '称重时间'], [[glucose(record?.weightKg), stamp(record?.weighedAt)]]),
     '## 餐次',
@@ -136,13 +157,13 @@ function weekReport(data, curves, start) {
     const energy = record?.energy ?? total(data.meals.filter((meal) => meal.date === key).map((meal) => meal.energy));
     return { record, stats, spent, cells: [
       `${key.slice(5)} ${weekday(key)}`, glucose(stats?.mean ?? record?.glucose.mean), glucose(stats?.min ?? record?.glucose.min),
-      glucose(stats?.max ?? record?.glucose.max), percent(stats?.tir), glucose(record?.weightKg), money(spent),
+      glucose(stats?.max ?? record?.glucose.max), percent(stats?.tir ?? record?.glucose.tir), glucose(record?.weightKg), money(spent),
       fixed(energy, 0), fixed(record?.expenditure, 0), fixed(record?.deficit, 0),
     ] };
   });
   const known = (select) => rows.map(select).filter((value) => value != null);
   const means = known((row) => row.stats?.mean ?? row.record?.glucose.mean);
-  const tirs = known((row) => row.stats?.tir);
+  const tirs = known((row) => row.stats?.tir ?? row.record?.glucose.tir);
   const weights = known((row) => row.record?.weightKg);
   const spent = known((row) => row.spent);
   const samples = days.flatMap((key) => curves.get(key).samples.map(([at, value]) => [at, value, key]));
@@ -160,7 +181,7 @@ function weekReport(data, curves, start) {
     '摄入在当天未确认完整时为已记录餐次之和。',
     [
       `- 日均血糖的平均：${glucose(average(means))} mmol/L（${means.length} 天有记录）`,
-      `- TIR 平均：${percent(average(tirs))}（${tirs.length} 天有连续血糖）`,
+      `- TIR 平均：${percent(average(tirs))}（${tirs.length} 天有 TIR 记录，Excel 采样优先，其次 APP 汇总值）`,
       `- 体重平均：${weights.length ? `${glucose(average(weights))} kg（${weights.length} 天有称重）` : '未记录'}`,
       `- 花费合计：${money(total(spent))} 元（${spent.length} 天有购物记录）`,
       `- 最高血糖：${extreme(high, 'max')}`,
@@ -186,7 +207,10 @@ async function main() {
   else process.stdout.write(markdown);
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+// 作为脚本直接运行时才执行；被测试 import 时只导出纯函数。
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
