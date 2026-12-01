@@ -8,6 +8,7 @@ playwright-report/
 .workflow/
 .impeccable/
 .codegraph/
+.orca/
 
 # 本地环境变量与凭据
 .env

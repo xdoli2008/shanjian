@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, '../..');
 const fields = {
-  '每日总览': ['日期', '日记', '饮食已记完整', '全天摄入（kcal）', '全天总消耗（kcal）',
+  '每日总览': ['日期', '日记', '饮食已记完整', '全天摄入（kcal）', '全天总消耗（kcal）', '体重（kg）', '称重时间',
     '血糖均值（mmol/L）', '血糖最低（mmol/L）', '血糖最高（mmol/L）', '血糖监测点数', '血糖统计截至',
     '凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前',
     '步数', '活动时长（分钟）', '活动热量（kcal）', '运动明细', '血糖 Excel'],

@@ -38,6 +38,7 @@ function dayView(record) {
     complete: record['饮食已记完整'] === true,
     energy: num(record['全天摄入（kcal）']),
     expenditure: num(record['全天总消耗（kcal）']),
+    weightKg: num(record['体重（kg）']), weighedAt: stamp(record['称重时间']),
     glucose: {
       mean: num(record['血糖均值（mmol/L）']), min: num(record['血糖最低（mmol/L）']),
       max: num(record['血糖最高（mmol/L）']), count: num(record['血糖监测点数']), until: stamp(record['血糖统计截至']),

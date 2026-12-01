@@ -3,7 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { addCrossMealFlags, dayOf, readCurve, readDiary, readMealUpdate, saveCatalogFood, saveMeal } from './diary.mjs';
 
-const version = 1;
+// 快照结构变更时递增，让旧缓存整体重新同步。
+const version = 2;
 const empty = () => ({ version, snapshot: null, attemptedDay: null, syncedAt: null, error: null });
 
 export function createDiaryCache({

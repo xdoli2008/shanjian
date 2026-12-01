@@ -23,6 +23,7 @@ const paths = {
   budget: '<rect x="4" y="6" width="16" height="13" rx="2"/><path d="M4 10h16M8 15h3"/>',
   glucose: '<path d="M3 12h5l2-5 4 10 2-5h5"/>',
   activity: '<circle cx="14.8" cy="4.4" r="1.8"/><path d="m5 21 4-4 1.5-5 2-4 3 4h4m-9-4-4 2m5 3 4 4v4"/>',
+  weight: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 11a4 4 0 0 1 8 0"/><path d="m12 11 2-2"/>',
   breakfast: '<path d="M3 18h18m-16-3h14m-13 0a6 6 0 0 1 12 0M12 3v2M4 7l2 2m14-2-2 2"/>',
   lunch: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/>',
   dinner: '<path d="M20.7 14.2A8.8 8.8 0 0 1 9.8 3.3a8.8 8.8 0 1 0 10.9 10.9Z"/>',
@@ -218,11 +219,14 @@ function summary(dates) {
     const glucoseNote = readings?.min != null && readings?.max != null
       ? `范围 ${glucose(readings.min)}–${glucose(readings.max)}` : '按飞书日汇总';
     const budget = dailyBudget(diet, day?.complete);
+    const weight = day?.weightKg;
+    const weightNote = weight == null ? '当天没有称重记录' : day.weighedAt == null ? '称重时间未记' : `称重于 ${clock(day.weighedAt)}`;
     return `<div class="summary with-budget">
       ${metric('food', day?.complete ? '全天摄入' : '已记录摄入', number(energyOn(date)), 'kcal', mealCount)}
       ${metric('glucose', '当天血糖均值', glucose(readings?.mean), 'mmol/L', glucoseNote)}
       ${metric('activity', '活动时长', number(day?.activity.minutes), '分钟', day?.activity.steps == null ? '步数未记录' : `${number(day.activity.steps)} 步`)}
       ${metric('budget', '已知饮食成本', yuan(budget.cost), '元', `目标 &lt; ${dailyLimit} 元 · ${budget.status}`)}
+      ${metric('weight', '体重', weight == null ? '未称重' : number(weight), weight == null ? '' : 'kg', weightNote)}
     </div>`;
   }
   const energy = dates.map(energyOn);
