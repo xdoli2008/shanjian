@@ -48,6 +48,7 @@ function dayView(record) {
     activity: {
       minutes: num(record['活动时长（分钟）']), steps: num(record['步数']),
       energy: num(record['活动热量（kcal）']), note: record['运动明细'] || '',
+      afterGlucose: num(record['运动后血糖（mmol/L）']), afterAt: stamp(record['运动后血糖时间']),
     },
   };
 }

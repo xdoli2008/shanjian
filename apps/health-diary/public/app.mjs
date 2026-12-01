@@ -283,12 +283,13 @@ function errors(messages) {
   return messages.map((item) => `<p class="error" role="status">${escape(item)}</p>`).join('');
 }
 
-function activityInfo(exercises, note = '') {
-  if (!exercises.length && !note) return '<p class="footnote">暂无活动明细。</p>';
+function activityInfo(exercises, note = '', activity = {}) {
+  const after = activity.afterGlucose == null ? '' : `<p class="small">运动后血糖 ${glucose(activity.afterGlucose)} mmol/L${activity.afterAt == null ? ' · 时间未记' : ` · ${clock(activity.afterAt)}`}</p>`;
+  if (!exercises.length && !note && !after) return '<p class="footnote">暂无活动明细。</p>';
   return `<div class="activity-list">${exercises.map((item) => `<div class="activity-line">
     <strong>${escape(item.name)}</strong><span>${times(item.start)}${item.end == null ? '' : `–${clock(item.end)}`}${item.energy == null ? '' : ` · ${number(item.energy)} kcal`}</span>
     ${item.comparison ? `<p>${item.comparison}</p>` : ''}</div>`).join('')}
-    ${note ? `<p class="small">${escape(note)}</p>` : ''}</div>`;
+    ${after}${note ? `<p class="small">${escape(note)}</p>` : ''}</div>`;
 }
 
 function purchasePanel() {
@@ -310,7 +311,7 @@ function dailyPage() {
   return `<div class="day-columns"><div class="stack">
     ${mealList(dietOn(date))}
     ${purchasePanel()}
-    <section class="panel"><header class="panel-head"><h2>活动记录</h2></header><div id="day-activity">${activityInfo([], day?.activity.note)}</div></section>
+    <section class="panel"><header class="panel-head"><h2>活动记录</h2></header><div id="day-activity">${activityInfo([], day?.activity.note, day?.activity)}</div></section>
     </div><div class="stack">
       <section class="panel"><header class="panel-head"><h2>日内血糖</h2><span class="small">${glucoseStatus}</span></header>
         <div class="chart-area" id="day-plot"><p class="empty" role="status">正在读取采样…</p></div><div id="day-warnings" class="footnote" hidden></div></section>
@@ -430,7 +431,7 @@ async function populateDay(key) {
     warning.hidden = false;
     warning.innerHTML = errors(result.warnings);
   }
-  activity.innerHTML = activityInfo(result.exercises, days.get(key)?.activity.note);
+  activity.innerHTML = activityInfo(result.exercises, days.get(key)?.activity.note, days.get(key)?.activity);
 }
 
 function detailPanel(meal) {
