@@ -1,5 +1,11 @@
 # Repository Guidelines
 
+## 当前运行方式
+
+膳笺现在以飞书健康记录 Agent 为入口。处理饮食、体重、血糖、活动、常用餐或趋势请求时，先读取 [Agent.md](Agent.md)，再按其中的规则访问本工作区绑定的飞书多维表格。
+
+本地 Web/PWA 的开发和运行已暂停。只有用户明确要求恢复时才启动本地服务或继续客户端开发。
+
 ## Project Structure & Module Organization
 
 This repository contains 膳笺's application workspaces, UI designs, and generation tools. The product targets separate PC desktop and Android/iOS clients; their frameworks are not selected yet. The existing runnable client is a responsive Web/PWA.

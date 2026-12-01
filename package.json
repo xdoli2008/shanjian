@@ -6,6 +6,7 @@
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "dev": "npm run dev --workspace @shanjian/web",
+    "diary": "node apps/health-diary/server.mjs",
     "check": "npm run check:boundaries && npm run check --workspaces && tsc --project tsconfig.tests.json",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "build": "npm run build --workspace @shanjian/web",

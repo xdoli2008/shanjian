@@ -1,0 +1,65 @@
+import json
+import math
+import sys
+from datetime import datetime, timedelta, timezone
+
+try:
+    from openpyxl import load_workbook
+except ModuleNotFoundError:
+    sys.exit("当前 Python 缺少 openpyxl，请安装后重试。")
+
+
+def timestamp(value):
+    if not isinstance(value, datetime):
+        value = datetime.fromisoformat(str(value).strip())
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone(timedelta(hours=8)))
+    return int(value.timestamp() * 1000)
+
+
+def positions(sheet, expected):
+    rows = sheet.values
+    header = [str(cell).strip() for cell in next(rows, ())]
+    if any(column not in header for column in expected):
+        raise ValueError(f"工作表「{sheet.title}」缺少所需列")
+    return rows, [header.index(column) for column in expected]
+
+
+def read(path):
+    book = load_workbook(path, read_only=True, data_only=True)
+    try:
+        rows, (time_col, value_col) = positions(book["血糖"], ["时间", "血糖值"])
+        samples = []
+        for row in rows:
+            if not any(cell is not None and cell != "" for cell in row):
+                continue
+            value = float(row[value_col])
+            if not math.isfinite(value) or value < 0:
+                raise ValueError("血糖值无效")
+            samples.append([timestamp(row[time_col]), value])
+
+        exercises = []
+        if "事件" in book.sheetnames:
+            rows, indexes = positions(book["事件"], [
+                "时间", "类型", "食物名称、药品名称、运动类型",
+                "摄入热量，消耗热量，药品剂量，血糖值", "运动结束时间",
+            ])
+            for row in rows:
+                start, kind, name, energy, end = (row[index] for index in indexes)
+                if kind not in ("运动", "活动") or not start:
+                    continue
+                exercises.append({
+                    "start": timestamp(start),
+                    "end": timestamp(end) if end else None,
+                    "name": name or "运动",
+                    "energy": energy if isinstance(energy, (int, float)) or (isinstance(energy, str) and energy.strip()) else None,
+                })
+        return {"samples": samples, "exercises": exercises}
+    finally:
+        book.close()
+
+
+try:
+    print(json.dumps(read(sys.argv[1]), ensure_ascii=False, allow_nan=False))
+except (KeyError, ValueError, OSError, IndexError, TypeError) as error:
+    sys.exit(str(error))
