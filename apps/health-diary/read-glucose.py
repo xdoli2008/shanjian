@@ -39,22 +39,31 @@ def read(path):
             samples.append([timestamp(row[time_col]), value])
 
         exercises = []
+        meals = []
         if "事件" in book.sheetnames:
-            rows, indexes = positions(book["事件"], [
+            sheet = book["事件"]
+            rows, indexes = positions(sheet, [
                 "时间", "类型", "食物名称、药品名称、运动类型",
                 "摄入热量，消耗热量，药品剂量，血糖值", "运动结束时间",
             ])
+            header = [str(cell).strip() if cell is not None else "" for cell in next(sheet.values, ())]
+            # 「时段」列（早餐/午餐/晚餐/加餐）只有新版导出才有，旧版文件没有时留空。
+            slot_col = header.index("时段") if "时段" in header else None
             for row in rows:
                 start, kind, name, energy, end = (row[index] for index in indexes)
-                if kind not in ("运动", "活动") or not start:
+                if not start:
                     continue
-                exercises.append({
-                    "start": timestamp(start),
-                    "end": timestamp(end) if end else None,
-                    "name": name or "运动",
-                    "energy": energy if isinstance(energy, (int, float)) or (isinstance(energy, str) and energy.strip()) else None,
-                })
-        return {"samples": samples, "exercises": exercises}
+                if kind in ("运动", "活动"):
+                    exercises.append({
+                        "start": timestamp(start),
+                        "end": timestamp(end) if end else None,
+                        "name": name or "运动",
+                        "energy": energy if isinstance(energy, (int, float)) or (isinstance(energy, str) and energy.strip()) else None,
+                    })
+                elif kind == "饮食":
+                    slot = row[slot_col] if slot_col is not None and slot_col < len(row) else None
+                    meals.append({"start": timestamp(start), "slot": str(slot).strip() if slot else ""})
+        return {"samples": samples, "exercises": exercises, "meals": meals}
     finally:
         book.close()
 

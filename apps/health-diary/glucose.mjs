@@ -34,3 +34,87 @@ export function glucoseStats(samples) {
     tbr: share((value) => value < target[0]), swing: max - min,
   };
 }
+
+const hourMs = 3600000;
+const dayMs = 24 * hourMs;
+const shanghai = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
+const shanghaiClock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export const localDay = (at) => shanghai.format(at);
+export const localClock = (at) => at == null ? null : shanghaiClock.format(at);
+export const midnight = (date) => Date.parse(`${date}T00:00:00+08:00`);
+export const mealTypes = ['早餐', '午餐', '晚餐'];
+const round = (value, digits = 1) => value == null || !Number.isFinite(value) ? null : Number(value.toFixed(digits));
+
+// 最接近 at 的采样；距离相同时取更早的一条，超过 maxGap（默认 30 分钟）视为没有采样。
+export function nearest(samples, at, maxGap = 30 * 60000) {
+  let low = 0;
+  let high = samples.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (samples[middle][0] < at) low = middle + 1;
+    else high = middle;
+  }
+  const after = samples[low];
+  const before = samples[low - 1];
+  if (!after) return null;
+  const pick = before && at - before[0] <= after[0] - at ? before : after;
+  return Math.abs(pick[0] - at) <= maxGap ? pick : null;
+}
+
+export function windowSamples(samples, start, end) {
+  return samples.filter(([at]) => at >= start && at < end);
+}
+
+export function tierShares(samples) {
+  if (!samples.length) return null;
+  const share = (test) => (samples.filter(([, value]) => test(value)).length / samples.length) * 100;
+  return {
+    veryHigh: share((value) => value > 13.9), high: share((value) => value > target[1] && value <= 13.9),
+    normal: share((value) => value >= target[0] && value <= target[1]), low: share((value) => value >= 3.0 && value < target[0]),
+    veryLow: share((value) => value < 3.0),
+  };
+}
+
+export const gmi = (mean) => mean == null ? null : 3.31 + 0.02392 * mean * 18.016;
+
+// 鱼跃安耐糖 8 点：凌晨 = 03:00 的采样；睡前 = 22:00–23:00 的算术平均；餐前/餐后2h 取同类饮食事件最早一条的时刻及其 +2h 的最近采样。
+export function eightPoints(date, samples, meals) {
+  const start = midnight(date);
+  const dayMeals = meals.filter((meal) => localDay(meal.start) === date);
+  const first = (type) => dayMeals.find((meal) => meal.slot === type) ?? null;
+  const read = (at) => nearest(samples, at)?.[1] ?? null;
+  const night = windowSamples(samples, start + 22 * hourMs, start + 23 * hourMs);
+  const points = {};
+  const times = {};
+  for (const type of mealTypes) {
+    const meal = first(type);
+    points[`${type}前`] = meal ? read(meal.start) : null;
+    points[`${type}后2h`] = meal ? read(meal.start + 2 * hourMs) : null;
+    times[type] = meal ? meal.start : null;
+  }
+  const dawn = nearest(samples, start + 3 * hourMs);
+  return {
+    凌晨: dawn?.[1] ?? null, ...points,
+    睡前: night.length ? night.reduce((sum, [, value]) => sum + value, 0) / night.length : null,
+    meals: Object.fromEntries(mealTypes.map((type) => [type, times[type]])),
+  };
+}
+
+// 每顿饮食事件的餐后反应：0–4 小时各取最近采样；峰值取事件到下一次饮食事件之前（没有则到当天结束）的最高值，取最早出现；
+// 波动值 = 餐后 2 小时 − 餐前（与餐次记录的 2h变化 公式同口径，主人已用 4 条 APP 饮食分析验证）。
+export function mealReactions(date, samples, meals) {
+  const sorted = [...meals].sort((left, right) => left.start - right.start);
+  return sorted.filter((meal) => localDay(meal.start) === date).map((meal) => {
+    const next = sorted.find((other) => other.start > meal.start) ?? null;
+    const points = [0, 1, 2, 3, 4].map((hours) => nearest(samples, meal.start + hours * hourMs));
+    const window = windowSamples(samples, meal.start, next?.start ?? midnight(date) + dayMs);
+    let peak = null;
+    for (const sample of window) if (!peak || sample[1] > peak[1]) peak = sample;
+    return {
+      meal, next, points,
+      peak, rise: peak && points[0] ? round(peak[1] - points[0][1]) : null,
+      swing: points[0] && points[2] ? round(points[2][1] - points[0][1]) : null,
+      crossed: points.flatMap((point, hours) => (hours && point && next && point[0] >= next.start) ? [hours] : []),
+    };
+  });
+}

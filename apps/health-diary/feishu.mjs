@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile, access } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, readdir, rmdir, unlink, writeFile, access, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { parseGlucoseExcel, scratchName } from './excel.mjs';
 
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, '../..');
@@ -120,7 +121,7 @@ async function baseArgs(command, table) {
   return ['base', command, '--base-token', token, '--table-id', tables.get(table), '--as', 'user'];
 }
 
-async function scratch(work) {
+export async function scratch(work) {
   const directory = await mkdtemp(join(tmpdir(), 'shanjian-diary-'));
   try {
     return await work(directory);
@@ -165,29 +166,46 @@ export async function createRecords(table, rows) {
   });
 }
 
-export async function updateRecord(table, id, fieldsToChange) {
+export async function updateRecords(table, updates) {
   const args = await baseArgs('+record-batch-update', table);
   return scratch(async (directory) => {
-    await writeFile(join(directory, 'records.json'), JSON.stringify({ update_records: { [id]: fieldsToChange } }), 'utf8');
+    await writeFile(join(directory, 'records.json'), JSON.stringify({ update_records: updates }), 'utf8');
     const result = await lark([...args, '--json', '@records.json'], directory);
     if (!result.ok || result.data?.ignored_fields?.length) throw new Error(`飞书「${table}」更新回执不完整。`);
   });
 }
 
+export function updateRecord(table, id, fieldsToChange) {
+  return updateRecords(table, { [id]: fieldsToChange });
+}
+
+// 附件追加到指定记录的字段；以文件所在目录为工作目录传相对路径，文件名里有中文也不受影响。
+export async function uploadAttachment(table, id, field, file) {
+  const args = await baseArgs('+record-upload-attachment', table);
+  const result = await lark([...args, '--record-id', id, '--field-id', field, '--file', file.split(/[\\/]/).at(-1)], file.replace(/[\\/][^\\/]+$/, '') || '.');
+  if (!result.ok) throw new Error(`飞书「${table}」附件上传失败。`);
+  return result.data;
+}
+
+// 把本地 xlsx 复制进临时目录再解析；临时目录里的固定文件名不含路径信息，也不受中文名影响。
+export async function parseGlucoseFile(file) {
+  const { size } = await stat(file);
+  const parsed = await scratch(async (directory) => {
+    await copyFile(file, join(directory, scratchName));
+    return parseGlucoseExcel(directory);
+  });
+  return { ...parsed, name: file.split(/[\\/]/).at(-1), size };
+}
+
 export function workbook(rowId, token) {
   return scratch(async (directory) => {
     const args = await baseArgs('+record-download-attachment', '每日总览');
-    const result = await lark([...args, '--record-id', rowId, '--file-token', token, '--output', 'source.xlsx'], directory);
+    const result = await lark([...args, '--record-id', rowId, '--file-token', token, '--output', scratchName], directory);
     if (!result.ok) throw new Error('飞书血糖附件下载失败。');
     try {
-      const python = process.env.SHANJIAN_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-      const { stdout } = await run(python, [join(import.meta.dirname, 'read-glucose.py'), 'source.xlsx'], {
-        cwd: directory, env: { ...process.env, PYTHONUTF8: '1' }, windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024,
-      });
-      return JSON.parse(stdout);
+      return await parseGlucoseExcel(directory);
     } catch (error) {
-      const reason = String(error.stderr || error.code || error.name).trim().split(/\r?\n/).at(-1);
-      throw new Error(`连续血糖 Excel 读取失败（${reason}）。`);
+      throw new Error(`连续血糖 Excel 读取失败（${error.message}）。`);
     }
   });
 }

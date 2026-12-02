@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "npm run dev --workspace @shanjian/web",
     "diary": "node apps/health-diary/server.mjs",
+    "diary:import": "node apps/health-diary/import-glucose.mjs",
     "diary:report": "node apps/health-diary/report.mjs",
     "test:diary": "node --test \"apps/health-diary/*.test.mjs\"",
     "check": "npm run check:boundaries && npm run check --workspaces && tsc --project tsconfig.tests.json",
