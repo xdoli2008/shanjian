@@ -77,6 +77,9 @@ export function tierShares(samples) {
 
 export const gmi = (mean) => mean == null ? null : 3.31 + 0.02392 * mean * 18.016;
 
+// 8 点血糖里「凌晨」那一格取 03:00 的采样；它和时段达标里的「凌晨」窗口是两个口径，不要共用。
+export const dawnPointHour = 3;
+
 // 鱼跃安耐糖 8 点：凌晨 = 03:00 的采样；睡前 = 22:00–23:00 的算术平均；餐前/餐后2h 取同类饮食事件最早一条的时刻及其 +2h 的最近采样。
 export function eightPoints(date, samples, meals) {
   const start = midnight(date);
@@ -92,7 +95,7 @@ export function eightPoints(date, samples, meals) {
     points[`${type}后2h`] = meal ? read(meal.start + 2 * hourMs) : null;
     times[type] = meal ? meal.start : null;
   }
-  const dawn = nearest(samples, start + 3 * hourMs);
+  const dawn = nearest(samples, start + dawnPointHour * hourMs);
   return {
     凌晨: dawn?.[1] ?? null, ...points,
     睡前: night.length ? night.reduce((sum, [, value]) => sum + value, 0) / night.length : null,
