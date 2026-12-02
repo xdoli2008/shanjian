@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extremeText, glucoseSummary, peakHours } from './report.mjs';
+import { dayReport, extremeText, glucoseSummary, peakHours } from './report.mjs';
 
 // 2026-12-01 的 APP 日视图数值（每日总览字段），当天没有归档 Excel。
 const appDay = { glucose: {
@@ -63,6 +63,18 @@ test('peak hours are bucketed by Shanghai hour, ranked by count then hour, cappe
   assert.equal(peakHours([at('24', '22:00'), at('25', '09:00'), at('26', '09:00'), at('27', '22:00'), at('28', '15:00')]),
     '09 点 2 次、22 点 2 次、15 点 1 次（5 天有时刻）');
   assert.equal(peakHours([null, null]), null);
+});
+
+test('a day whose meals carry no energy reports 已记录摄入 as 未记录 instead of 0', () => {
+  const key = '2026-11-24';
+  const data = {
+    days: [{ date: key, complete: false, energy: null, glucose: {}, slots: [], activity: {} }],
+    meals: [{ date: key, ate: Date.parse(`${key}T09:50:00+08:00`), type: '早餐', energy: null, carbs: null, foods: [], samples: Array.from({ length: 5 }, () => ({ value: null })), change2h: null }],
+    purchases: [],
+  };
+  const report = dayReport(data, new Map([[key, { samples: [] }]]), key).join('\n');
+  assert.match(report, /\| 已记录摄入 \| 全天总消耗 \| 热量缺口 \|\n\| --- \| --- \| --- \|\n\| 未记录 \| 未记录 \| 未记录 \|/);
+  assert.doesNotMatch(report, /已记录摄入 \| 0/);
 });
 
 test('week extremes fall back to the APP summary reading and its time, and say 未记录 without data', () => {

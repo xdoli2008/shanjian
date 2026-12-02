@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { analyze, buildPlan, dayFields, mealFields, mergeFields, periodFields, slotRows } from './import-glucose.mjs';
-import { eightPoints, gmi, glucoseStats, mealReactions, nearest, tierShares } from './glucose.mjs';
+import { acquireLock, analyze, buildPlan, dayFields, describePlan, mealFields, mergeFields, ownerKeys, periodFields, planDay, slotRows } from './import-glucose.mjs';import { eightPoints, floor, gmi, glucoseStats, mealReactions, nearest, tierShares } from './glucose.mjs';
+import { collectAttachments } from './diary.mjs';
 
 const minute = 60000;
 const hour = 60 * minute;
@@ -56,6 +60,7 @@ test('meal reactions read 0–4h samples, peak before the next meal, rise, swing
   assert.deepEqual([dinner.points[4][1], dinner.next.start, dinner.crossed], [6, meals[4].start, []]);
   const fields = mealFields('2026-12-01', breakfast, 'grid.xlsx');
   assert.equal(fields['餐次名称'], '2026-12-01 07:30 早餐');
+  assert.deepEqual(fields['记录类型'], ['纯血糖']);
   assert.equal(fields['血糖采样详情'], '来源：连续血糖 Excel（grid.xlsx）。餐前 07:30 为 7.0；1h 08:30 为 9.0；2h 09:30 为 9.0；3h 10:30 为 9.0；4h 11:30 为 9.0；最高 9.0（08:00），升糖幅度 2.0，波动值 2.0');
   assert.equal(fields['下次进食时间'], '2026-12-01T12:00:00+08:00');
   const late = mealReactions('2026-12-02', samples, meals)[0];
@@ -83,7 +88,8 @@ test('period and slot summaries use the fitted windows and the official formulas
 
 test('buildPlan fills only empty fields, matches meals by day and minute, and skips attachments already present', () => {
   const analysis = analyze(parsed);
-  const dayRow = { record_id: 'recDay1', 日记: '2026-12-01', 凌晨: 5.5, '血糖 Excel': [{ name: 'old.xlsx', size: 1 }], ...Object.fromEntries(Object.keys(dayFields(analysis.days[0])).map((key) => [key, 1])) };
+  // 点数/截至写成完整一天的值：新数据点数更多时才会更新，这里不会。
+  const dayRow = { record_id: 'recDay1', 日记: '2026-12-01', 凌晨: 5.5, '血糖 Excel': [{ name: 'old.xlsx', size: 1 }], ...Object.fromEntries(Object.keys(dayFields(analysis.days[0])).map((key) => [key, 1])), '血糖监测点数': 480 };
   const mealRow = { record_id: 'recMeal1', 进食时间: '2026-12-01T07:30:00+08:00', 餐前血糖: 6.9 };
   const existing = {
     days: new Map([['2026-12-01', dayRow]]), meals: new Map([['2026-12-01 07:30', mealRow]]),
@@ -114,7 +120,173 @@ test('buildPlan fills only empty fields, matches meals by day and minute, and sk
   assert.equal(rerun.summary.dayCreates + rerun.summary.mealCreates, 0);
   assert.equal(rerun.summary.attachments, 0);
   assert.equal(rerun.summary.slotCreates, 9);
-  assert.equal(buildPlan({ analysis, file: parsed, existing, overwrite: true }).dayUpserts[0].fields['凌晨'], 5);
+  // --overwrite 也不动 8 点（P1-6），非 APP 抄录日的汇总可以覆盖。
+  const overwrite = buildPlan({ analysis, file: parsed, existing, overwrite: true });
+  assert.equal(overwrite.dayUpserts[0].skipped.find(({ key }) => key === '凌晨').reason, '受保护');
+  assert.equal(overwrite.dayUpserts[0].fields['血糖均值（mmol/L）'], dayFields(analysis.days[0])['血糖均值（mmol/L）']);
   assert.equal(buildPlan({ analysis, file: parsed, existing, forceAttach: true }).summary.attachments, 2);
-  assert.deepEqual(mergeFields({ a: 1, b: null }, { a: 2 }, false), { fields: {}, skipped: ['a'] });
+  assert.deepEqual(mergeFields({ a: 1, b: null }, { a: 2 }, { overwrite: false }), { fields: {}, skipped: [{ key: 'a', reason: '已有值' }] });
+});
+
+test('eight points take the latest sample at or before the target (floor), matching the APP transcription', () => {
+  // 12-01 02:58=7.3 / 03:01=7.4，APP 凌晨显示 7.3；11-28 晚餐 17:57，餐次记录 餐前 7.5@17:55、2h 7.2@19:55。
+  const s = [[shanghai('2026-12-01', '02:58'), 7.3], [shanghai('2026-12-01', '03:01'), 7.4], [shanghai('2026-12-01', '17:55'), 7.5], [shanghai('2026-12-01', '17:58'), 7.6],
+    [shanghai('2026-12-01', '19:55'), 7.2], [shanghai('2026-12-01', '19:58'), 7.4]];
+  const points = eightPoints('2026-12-01', s, [{ start: shanghai('2026-12-01', '17:57'), slot: '晚餐' }]);
+  assert.deepEqual([points.凌晨, points.晚餐前, points.晚餐后2h], [7.3, 7.5, 7.2]);
+  assert.deepEqual([nearest(s, shanghai('2026-12-01', '03:00'))[1], nearest(s, shanghai('2026-12-01', '19:57'))[1]], [7.4, 7.4]);
+  assert.equal(floor(s, shanghai('2026-12-01', '04:31')), null);
+  assert.equal(floor([], 0), null);
+  assert.equal(floor(s, shanghai('2026-12-01', '02:00')), null);
+});
+
+test('the pre-meal reading only comes from a sample at or before the meal within 5 minutes', () => {
+  const meal = { start: shanghai('2026-12-01', '18:02'), slot: '晚餐' };
+  const s = [[shanghai('2026-12-01', '17:58'), 6.1], [shanghai('2026-12-01', '18:05'), 6.9]];
+  const [reaction] = mealReactions('2026-12-01', s, [meal]);
+  assert.deepEqual([reaction.points[0][1], reaction.points[0][0]], [6.1, shanghai('2026-12-01', '17:58')]);
+  assert.equal(nearest(s, meal.start)[1], 6.9);
+  const [early] = mealReactions('2026-12-01', [[shanghai('2026-12-01', '17:50'), 6.1], [shanghai('2026-12-01', '18:05'), 6.9]], [meal]);
+  assert.deepEqual([early.points[0], early.rise, early.swing], [null, null, null]);
+  assert.equal(mealFields('2026-12-01', early, 'grid.xlsx')['血糖采样详情'], '来源：连续血糖 Excel（grid.xlsx）。；最高 6.9（18:05），升糖幅度 —，波动值 —');
+});
+
+test('the peak window is meal start → +2h or the next main meal, and a snack does not cut it short', () => {
+  const lunch = { start: shanghai('2026-12-01', '13:10'), slot: '午餐' };
+  const snack = { start: shanghai('2026-12-01', '14:20'), slot: '加餐' };
+  const dinner = { start: shanghai('2026-12-01', '18:04'), slot: '晚餐' };
+  const s = [[shanghai('2026-12-01', '13:10'), 7], [shanghai('2026-12-01', '14:40'), 9.6], [shanghai('2026-12-01', '15:20'), 10.1], [shanghai('2026-12-01', '15:40'), 11]];
+  const [reaction] = mealReactions('2026-12-01', s, [lunch, snack, dinner]);
+  // 加餐 14:20 不截断：14:40 的 9.6 仍算午餐的峰；15:10 之后的 10.1、11 超出 2 小时，不算。
+  assert.deepEqual([reaction.next.start, reaction.peak[1], reaction.peak[0]], [snack.start, 9.6, shanghai('2026-12-01', '14:40')]);
+  const [beforeDinner] = mealReactions('2026-12-01', s, [lunch, { start: shanghai('2026-12-01', '14:30'), slot: '晚餐' }]);
+  assert.deepEqual([beforeDinner.peak[1], beforeDinner.peak[0]], [7, shanghai('2026-12-01', '13:10')]);
+});
+
+test('attachments are deduplicated by name and size on both the read and the import side', () => {
+  const days = [
+    { record_id: 'recA', '血糖 Excel': [{ name: 'mao-glucose-2026-12-02.xlsx', size: 89901, file_token: 't1' }, { name: 'mao-glucose-2026-11-24.xlsx', size: 158682, file_token: 't2' }] },
+    { record_id: 'recB', '血糖 Excel': [{ name: 'mao-glucose-2026-12-02.xlsx', size: 89901, file_token: 't3' }] },
+    { record_id: 'recC', '血糖 Excel': [{ name: 'mao-glucose-2026-12-02.xlsx', size: 89902, file_token: 't4' }, { name: 'notes.pdf', size: 1, file_token: 't5' }] },
+  ];
+  const attachments = collectAttachments(days);
+  // 同名同大小只留一条（后出现的记录覆盖），不同大小或非 xlsx 各算各的。
+  assert.deepEqual([...attachments.values()].map((file) => [file.row, file.name, file.token]).sort(), [['recA', 'mao-glucose-2026-11-24.xlsx', 't2'], ['recB', 'mao-glucose-2026-12-02.xlsx', 't3'], ['recC', 'mao-glucose-2026-12-02.xlsx', 't4']]);
+  const analysis = analyze(parsed);
+  const existing = { days: new Map([['2026-12-01', { record_id: 'recDay1', '血糖 Excel': [{ name: 'grid.xlsx', size: 1, file_token: 't9' }] }]]), meals: new Map(), report: null, slots: new Map() };
+  const [day] = buildPlan({ analysis, file: parsed, existing, forceAttach: true }).dayUpserts;
+  assert.deepEqual([day.attach, day.attachReason], [false, '已有同名同大小附件 grid.xlsx']);
+  const [other] = buildPlan({ analysis, file: { ...parsed, size: 2 }, existing, forceAttach: true }).dayUpserts;
+  assert.deepEqual([other.attach, other.attachReason], [true, '上传']);
+  const [plain] = buildPlan({ analysis, file: { ...parsed, size: 2 }, existing }).dayUpserts;
+  assert.deepEqual([plain.attach, plain.attachReason], [false, '当天已有血糖 Excel 附件']);
+});
+
+test('--overwrite leaves the eight points and APP-transcribed summaries alone, while a fuller sample count still updates', () => {
+  const analysis = analyze(parsed);
+  const app = { record_id: 'recApp', 日记: '2026-12-01', '数据来源和备注': '血糖来源：鱼跃安耐糖 APP 日视图截图 2 张。', '血糖监测点数': 300, '血糖统计截至': '2026-12-01T15:00:00.000+08:00',
+    ...Object.fromEntries(Object.keys(dayFields(analysis.days[0])).map((key) => [key, 1])) };
+  const excel = { ...app, record_id: 'recExcel', '数据来源和备注': '连续血糖来源：鱼跃安耐糖 Excel', '血糖监测点数': 10 };
+  const existing = { days: new Map([['2026-12-01', app], ['2026-12-02', excel]]), meals: new Map(), report: null, slots: new Map() };
+  const plan = buildPlan({ analysis, file: parsed, existing, overwrite: true });
+  const reasons = (item) => Object.fromEntries(item.skipped.map(({ key, reason }) => [key, reason]));
+  const [appDay, excelDay] = plan.dayUpserts;
+  const summary = Object.keys(dayFields(analysis.days[0])).filter((key) => !['凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前', '血糖监测点数', '血糖统计截至'].includes(key));
+  // APP 抄录日：8 点与汇总都受保护，只有点数/截至因数据更完整而更新。
+  assert.deepEqual(Object.keys(appDay.fields), ['血糖监测点数', '血糖统计截至']);
+  assert.deepEqual(Object.entries(reasons(appDay)).filter(([, reason]) => reason === '受保护').map(([key]) => key).sort(), [...summary, ...['凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前']].sort());
+  // Excel 导入日：只有 8 点受保护（12-02 只算出凌晨/早餐前两格），汇总是 Excel 自己的，可以覆盖。
+  assert.deepEqual(Object.entries(reasons(excelDay)).filter(([, reason]) => reason === '受保护').map(([key]) => key).sort(), ['凌晨', '早餐前']);
+  assert.deepEqual(Object.keys(excelDay.fields).sort(), [...summary, '血糖监测点数', '血糖统计截至'].sort());
+  assert.equal(plan.summary.dayReasons['受保护'], 21);
+  const text = describePlan(plan, analysis, parsed);
+  assert.match(text, /2026-12-01 更新 recApp：血糖监测点数、血糖统计截至 ｜ 跳过 19（受保护 19）/);
+  assert.match(text, /受保护跳过：凌晨、早餐前、早餐后2h、午餐前、午餐后2h、晚餐前、晚餐后2h、睡前、血糖均值（mmol\/L）/);
+  // 只补空模式下，APP 抄录日点数 300 → 480、截至 15:00 → 23:57 仍然更新；已经 480 点的不会退回 314。
+  const fill = buildPlan({ analysis, file: parsed, existing });
+  assert.deepEqual(fill.dayUpserts[0].fields, { 血糖监测点数: 480, 血糖统计截至: '2026-12-01T23:57:00+08:00' });
+  const fuller = { ...app, '血糖监测点数': 500 };
+  const [kept] = buildPlan({ analysis, file: parsed, existing: { ...existing, days: new Map([['2026-12-01', fuller]]) }, overwrite: true }).dayUpserts;
+  assert.deepEqual([reasons(kept)['血糖监测点数'], reasons(kept)['血糖统计截至']], ['点数未增加', '点数未增加']);
+  assert.deepEqual([kept.fields['血糖监测点数'], kept.fields['血糖统计截至']], [undefined, undefined]);
+});
+
+test('eight-point cells follow a user meal record when it has a value; Excel-generated meal rows do not count', () => {
+  const analysis = analyze(parsed);
+  // 11-28 的情形搬到这里：12-01 18:30 晚餐，餐次记录 餐前 7.5 / 2h 7.2，每日总览 7.6 / 7.4。
+  const user = { record_id: 'recUserDinner', 餐次: ['晚餐'], 记录类型: ['实际'], 进食时间: '2026-12-01T18:30:00.000+08:00', 餐前血糖: 7.5, 餐后2h: 7.2, 血糖采样详情: '来源为用户提供的晚餐血糖记录。' };
+  // 同一时刻还有一条导入生成的纯血糖行，不能挡住主人那条。
+  const generatedDinner = { record_id: 'recGenDinner', 餐次: ['晚餐'], 记录类型: ['纯血糖'], 进食时间: '2026-12-01T18:30:00.000+08:00', 餐前血糖: 6.6, 餐后2h: 6.7, 血糖采样详情: '来源：连续血糖 Excel（grid.xlsx）。' };
+  const generated = { record_id: 'recGenLunch', 餐次: ['午餐'], 记录类型: ['纯血糖'], 进食时间: '2026-12-01T12:00:00.000+08:00', 餐前血糖: 6.1, 餐后2h: 6.2, 血糖采样详情: '来源：连续血糖 Excel（grid.xlsx）。' };
+  const row = { ...dayFields(analysis.days[0]), record_id: 'recDay1', 日记: '2026-12-01', 晚餐前: 7.6, 晚餐后2h: 7.4, 午餐前: 8.8 };
+  const context = { file: parsed, overwrite: false, attach: false, meals: new Map([['2026-12-01 18:30', generatedDinner], ['user', user], ['2026-12-01 12:00', generated]]), resumed: { ids: {}, attachments: [] } };
+  const item = planDay(analysis.days[0], row, context);
+  assert.deepEqual(item.fields, { 晚餐前: 7.5, 晚餐后2h: 7.2, 数据来源和备注: '8 点以餐次记录为准：晚餐前 7.5、晚餐后2h 7.2' });
+  // Excel 生成的午餐记录（6.1）不接管 午餐前，8.8 仍是「已有值」。
+  assert.equal(Object.fromEntries(item.skipped.map(({ key, reason }) => [key, reason]))['午餐前'], '已有值');
+  assert.equal(item.skipped.filter(({ reason }) => reason === '已一致').length, 18);
+  // 再跑一次（即使 --overwrite）：餐次记录的值已经一致，备注不重复追加，零写入；其余 6 格 8 点仍受保护。
+  const rerun = planDay(analysis.days[0], { ...row, 晚餐前: 7.5, 晚餐后2h: 7.2, 数据来源和备注: '8 点以餐次记录为准：晚餐前 7.5、晚餐后2h 7.2' }, { ...context, overwrite: true });
+  assert.deepEqual([rerun.fields, Object.fromEntries(rerun.skipped.map(({ key, reason }) => [key, reason])).晚餐前, rerun.skipped.filter(({ reason }) => reason === '受保护').length], [{}, '已一致', 6]);
+});
+
+test('meal rows the owner re-typed as 纯血糖 are matched as already imported instead of created again', () => {
+  const analysis = analyze(parsed);
+  const typed = { record_id: 'recPure', 记录类型: ['纯血糖'], 进食时间: '2026-12-01T07:30:00.000+08:00', 餐前血糖: 7 };
+  const existing = { days: new Map(), meals: new Map([['2026-12-01 07:30', typed]]), report: null, slots: new Map() };
+  const item = buildPlan({ analysis, file: parsed, existing }).mealUpserts.find((entry) => entry.key === '2026-12-01 07:30');
+  assert.equal(item.id, 'recPure');
+  assert.equal(item.fields['餐前血糖'], undefined);
+  assert.equal(buildPlan({ analysis, file: parsed, existing }).summary.mealCreates, analysis.days.flatMap((day) => day.reactions).length - 1);
+  // --overwrite 也不改主人对餐次行的归类（实际/纯血糖）。
+  const actual = { ...typed, 记录类型: ['实际'], 餐次: ['早餐'] };
+  const forced = buildPlan({ analysis, file: parsed, overwrite: true, existing: { ...existing, meals: new Map([['2026-12-01 07:30', actual]]) } }).mealUpserts.find((entry) => entry.key === '2026-12-01 07:30');
+  assert.deepEqual(Object.fromEntries(forced.skipped.filter(({ key }) => ownerKeys.has(key)).map(({ key, reason }) => [key, reason])), { 餐次: '受保护', 记录类型: '受保护' });
+  assert.equal('记录类型' in forced.fields, false);
+  assert.equal(forced.fields['餐后1h'], 9);
+  // 主人手记的餐次行（采样详情不是 Excel 导入生成的）--overwrite 也不动，Excel 只补空。
+  const noted = { record_id: 'recUser', 记录类型: ['实际'], 餐次: ['早餐'], 进食时间: '2026-12-01T07:30:00.000+08:00', 餐前血糖: 6.9, 餐后1h: 7.1, 血糖采样详情: '来源为用户提供的早餐血糖记录。' };
+  const kept = buildPlan({ analysis, file: parsed, overwrite: true, existing: { ...existing, meals: new Map([['2026-12-01 07:30', noted]]) } }).mealUpserts.find((entry) => entry.key === '2026-12-01 07:30');
+  assert.deepEqual(Object.keys(kept.fields), ['餐次名称', '餐后2h', '餐后3h', '餐后4h', '2h采样时间', '下次进食时间']);
+  assert.deepEqual(kept.skipped.filter(({ reason }) => reason === '受保护').map(({ key }) => key), ['餐次', '记录类型', '进食时间', '餐前血糖', '餐后1h', '血糖采样详情']);
+});
+
+test('a resumed run reuses recorded ids and uploads instead of creating again', () => {
+  const analysis = analyze(parsed);
+  const resumed = { file: 'grid.xlsx', size: 1, steps: ['每日总览', '餐次记录'], ids: { 'day:2026-12-01': 'recFromLast', 'meal:2026-12-01 07:30': 'recMealLast', report: 'recReportLast', 'slot:全天': 'recSlotLast' }, attachments: ['2026-12-01'] };
+  const plan = buildPlan({ analysis, file: parsed, existing: { days: new Map(), meals: new Map(), report: null, slots: new Map() }, resumed });
+  assert.equal(plan.summary.dayCreates, 1);
+  assert.equal(plan.dayUpserts[0].id, 'recFromLast');
+  assert.equal(plan.dayUpserts[0].attach, false);
+  assert.equal(plan.dayUpserts[0].attachReason, '上次运行已上传');
+  assert.equal(plan.mealUpserts.find((item) => item.key === '2026-12-01 07:30').id, 'recMealLast');
+  assert.equal(plan.report.id, 'recReportLast');
+  assert.equal(plan.slots.find((item) => item.name === '全天').id, 'recSlotLast');
+});
+
+test('the single-instance lock refuses a second holder and takes over a stale lock', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'shanjian-lock-'));
+  const path = join(directory, 'import-glucose.lock');
+  try {
+    const held = await acquireLock(path);
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).pid, process.pid);
+    await assert.rejects(acquireLock(path), /已有导入在进行（PID \d+，锁文件 .+），请等它结束后再试。/);
+    await assert.rejects(acquireLock(path), /已有导入在进行/);
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).pid, process.pid);
+    await held.release();
+    const again = await acquireLock(path);
+    await again.release();
+    await assert.rejects(readFile(path), { code: 'ENOENT' });
+    // 进程已经不在的锁、内容损坏的锁都视为残留并接管。
+    const child = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+    assert.equal(child.status, 0);
+    await writeFile(path, JSON.stringify({ pid: child.pid }));
+    (await acquireLock(path)).release();
+    await writeFile(path, 'not json');
+    const stale = await acquireLock(path);
+    await stale.release();
+    await assert.rejects(readFile(path), { code: 'ENOENT' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

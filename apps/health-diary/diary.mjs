@@ -137,9 +137,12 @@ function mealView(record, date, foods) {
 }
 
 export async function readDiary(previousWorkbooks = {}) {
-  const [dayRows, mealRows, foodRows, catalog, purchaseRows] = await Promise.all([
-    records('每日总览'), records('餐次记录'), records('食物明细'), records('常吃食物'), records('购物记录'),
-  ]);
+  // 逐表顺序读取：lark-cli 在 feishu.mjs 里全局串行（TPM 签名不能并发），这里不再 Promise.all。
+  const dayRows = await records('每日总览');
+  const mealRows = await records('餐次记录');
+  const foodRows = await records('食物明细');
+  const catalog = await records('常吃食物');
+  const purchaseRows = await records('购物记录');
   const dates = new Map();
   const days = dayRows.map((row) => {
     const day = dayView(row);
@@ -200,34 +203,39 @@ function noteExercises(day) {
   });
 }
 
-async function readWorkbooks(days, previous) {
+// 同一份 xlsx 每次上传都会得到新的 file_token（mao-glucose-2026-11-24.xlsx 传了 16 次），所以按 name+size 去重；
+// 键仍用 sha256，中文和特殊字符不进缓存键。
+export const attachmentKey = (file) => createHash('sha256').update(JSON.stringify([file.name, file.size])).digest('hex');
+export function collectAttachments(days) {
   const attachments = new Map();
   for (const day of days) {
     for (const file of day['血糖 Excel'] ?? []) {
       if (!/\.xlsx$/i.test(file.name) || !file.file_token) continue;
-      const key = createHash('sha256').update(JSON.stringify([file.file_token, file.size])).digest('hex');
-      attachments.set(key, { row: day.record_id, name: file.name, token: file.file_token });
+      attachments.set(attachmentKey(file), { row: day.record_id, name: file.name, token: file.file_token });
     }
   }
+  return attachments;
+}
+
+async function readWorkbooks(days, previous) {
+  const attachments = collectAttachments(days);
   const workbooks = {};
   const warnings = [];
-  const files = [...attachments];
-  for (let offset = 0; offset < files.length; offset += 4) {
-    const batch = files.slice(offset, offset + 4);
-    const results = await Promise.allSettled(batch.map(async ([key, file]) => {
-      if (previous[key]) return previous[key];
-      const source = await workbook(file.row, file.token);
-      const byDate = {};
-      for (const sample of source.samples) (byDate[dayOf(sample[0])] ??= []).push(sample);
-      return { byDate, exercises: source.exercises };
-    }));
-    for (const [index, outcome] of results.entries()) {
-      const [key, file] = batch[index];
-      if (outcome.status === 'fulfilled') workbooks[key] = outcome.value;
-      else warnings.push(`${file.name}：${outcome.reason.message}`);
+  for (const [key, file] of attachments) {
+    try {
+      workbooks[key] = previous[key] ?? await readWorkbook(file);
+    } catch (error) {
+      warnings.push(`${file.name}：${error.message}`);
     }
   }
   return { workbooks, warnings };
+}
+
+async function readWorkbook(file) {
+  const source = await workbook(file.row, file.token);
+  const byDate = {};
+  for (const sample of source.samples) (byDate[dayOf(sample[0])] ??= []).push(sample);
+  return { byDate, exercises: source.exercises };
 }
 
 export function readCurve(date, diary) {
@@ -348,11 +356,9 @@ async function writeMeal({ foods, note, date, time, type, mealId, requestId }) {
 }
 
 export async function readMealUpdate({ id, date, dayId, foodMarkers }) {
-  const [days, meals, foods] = await Promise.all([
-    records('每日总览', [['日期', '==', `ExactDate(${date})`]]),
-    records('餐次记录', [['所属日记', 'intersects', [{ id: dayId }]]]),
-    records('食物明细', [['所属餐次', 'intersects', [{ id }]]]),
-  ]);
+  const days = await records('每日总览', [['日期', '==', `ExactDate(${date})`]]);
+  const meals = await records('餐次记录', [['所属日记', 'intersects', [{ id: dayId }]]]);
+  const foods = await records('食物明细', [['所属餐次', 'intersects', [{ id }]]]);
   const row = meals.find((meal) => meal.record_id === id);
   const day = days.find((record) => record.record_id === row?.['所属日记']?.[0]?.id);
   const seen = new Set(foods.flatMap((item) => item['备注']?.split('\n') ?? []));

@@ -10,12 +10,17 @@ import { localBinding } from './feishu.mjs';
 const version = 3;
 const empty = () => ({ version, snapshot: null, attemptedDay: null, syncedAt: null, error: null });
 
+// 缓存与导入锁、进度文件都放在 %LOCALAPPDATA%/Shanjian/HealthDiary/ 下。
+export function stateDirectory() {
+  const profile = process.env.LOCALAPPDATA || process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
+  return join(profile, 'Shanjian', 'HealthDiary');
+}
+
 // 缓存按工作区绑定的 Base 链接分开存放，链接本身只留在 git 配置里。
 export async function defaultCacheLocation() {
   const url = await localBinding();
   const source = createHash('sha256').update(url.origin + url.pathname.replace(/\/$/, '')).digest('hex');
-  const profile = process.env.LOCALAPPDATA || process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state');
-  return join(profile, 'Shanjian', 'HealthDiary', source, 'cache.json');
+  return join(stateDirectory(), source, 'cache.json');
 }
 
 export function createDiaryCache({

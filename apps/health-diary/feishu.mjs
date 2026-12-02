@@ -13,7 +13,7 @@ const fields = {
     '血糖目标范围内比例（%）', 'TAR（%）', 'TBR（%）', '最大波动（mmol/L）', '标准差（mmol/L）', '变异系数（%）',
     '血糖最低时间', '血糖最高时间',
     '凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前',
-    '步数', '活动时长（分钟）', '活动热量（kcal）', '运动明细', '血糖 Excel', '运动后血糖（mmol/L）', '运动后血糖时间'],
+    '步数', '活动时长（分钟）', '活动热量（kcal）', '运动明细', '血糖 Excel', '运动后血糖（mmol/L）', '运动后血糖时间', '数据来源和备注'],
   '餐次记录': ['餐次名称', '餐次', '记录类型', '进食时间', '所属日记', '热量（kcal）', '碳水（g）',
     '餐前血糖', '餐后1h', '餐后2h', '餐后3h', '餐后4h', '2h采样时间', '2h变化',
     '血糖采样详情', '跨餐时点', '下次进食时间', '豆包原文或备注'],
@@ -50,7 +50,26 @@ const redact = (text) => String(text).replace(/https?:\/\/\S+/g, '[链接]').rep
   /\b(?:u|t)-[A-Za-z0-9_-]{16,}\b/g, '[凭据]',
 );
 
-async function lark(args, cwd = root) {
+// 所有 lark-cli 调用排成一条队列，全局并发上限 1：Windows 上多个 lark-cli 同时用 TPM 做 DPoP 签名会报
+// dpop_proof_failed（CNG ECDSA 0x80284001 TPM internal error），而且之后一段时间连串行调用也跟着失败。
+let queue = Promise.resolve();
+function serialize(work) {
+  const pending = queue.then(work);
+  queue = pending.then(() => undefined, () => undefined);
+  return pending;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const retryDelays = [1000, 3000, 8000];
+const reads = new Set(['+url-resolve', '+table-list', '+record-list', '+record-get', '+record-download-attachment']);
+// DPoP/TPM 错误发生在本机签名阶段，请求没有发出，任何命令都可以重试；超时则请求可能已经到达飞书，
+// 只重试只读命令，写命令交给上层的「先读后写」兜底，避免重复建行。
+function retryable(command, reason) {
+  if (/dpop|TPM/i.test(reason)) return true;
+  return /超时|timeout/i.test(reason) && reads.has(command);
+}
+
+async function invoke(args, cwd) {
   const [binary, ...prefix] = await (cli ??= installedCli().catch((error) => {
     cli = undefined;
     throw error;
@@ -70,8 +89,24 @@ async function lark(args, cwd = root) {
         reason = error.stderr.split(/\r?\n/).find(Boolean) || reason;
       }
     }
-    throw new Error(redact(`飞书 ${command} 失败（${reason}）。请检查网络与飞书登录后重试。`));
+    const failure = new Error(redact(`飞书 ${command} 失败（${reason}）。请检查网络与飞书登录后重试。`));
+    failure.reason = reason;
+    throw failure;
   }
+}
+
+// 指数退避重试 3 次（1s / 3s / 8s），仍失败才算失败；等待期间队列里的其他调用也一起等 TPM 恢复。
+function lark(args, cwd = root) {
+  return serialize(async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await invoke(args, cwd);
+      } catch (error) {
+        if (attempt >= retryDelays.length || !retryable(args[1], error.reason ?? error.message)) throw error;
+        await sleep(retryDelays[attempt]);
+      }
+    }
+  });
 }
 
 let cli;
@@ -154,6 +189,18 @@ export async function records(table, filter, projection = fields[table]) {
   });
 }
 
+export async function recordsByIds(table, ids, projection = fields[table]) {
+  if (!ids.length) return [];
+  const args = await baseArgs('+record-get', table);
+  for (const field of projection) args.push('--field-id', field);
+  for (const id of ids) args.push('--record-id', id);
+  return scratch(async (directory) => {
+    await lark([...args, '--format', 'ndjson', '--output', 'rows.ndjson'], directory);
+    const rows = await readFile(join(directory, 'rows.ndjson'), 'utf8');
+    return rows.split(/\r?\n/).filter((line) => line.trim()).map((line) => JSON.parse(line));
+  });
+}
+
 export async function createRecords(table, rows) {
   const args = await baseArgs('+record-batch-create', table);
   return scratch(async (directory) => {
@@ -194,7 +241,7 @@ export async function parseGlucoseFile(file) {
     await copyFile(file, join(directory, scratchName));
     return parseGlucoseExcel(directory);
   });
-  return { ...parsed, name: file.split(/[\\/]/).at(-1), size };
+  return { ...parsed, name: file.split(/[\\/]/).at(-1), path: file, size };
 }
 
 export function workbook(rowId, token) {

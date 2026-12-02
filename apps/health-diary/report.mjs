@@ -24,7 +24,8 @@ const text = (value) => value == null || value === '' ? '未记录' : String(val
 const signed = (value) => value == null ? '未记录' : `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((row) => `| ${row.join(' | ')} |`)].join('\n');
 const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-const total = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+// 没有热量的餐次是 null，先过滤再求和；全是 null 时返回 null，报告显示「未记录」而不是 0。
+const total = (values) => { const known = values.filter((value) => value != null); return known.length ? known.reduce((sum, value) => sum + value, 0) : null; };
 const range = `${target[0].toFixed(1)}–${target[1].toFixed(1)}`;
 const excel = 'Excel 采样';
 const app = 'APP 汇总值';
@@ -115,7 +116,7 @@ function parse(argv) {
   return options;
 }
 
-function dayReport(data, curves, key) {
+export function dayReport(data, curves, key) {
   const record = data.days.find((item) => item.date === key);
   const meals = data.meals.filter((meal) => meal.date === key).sort((left, right) => (left.ate ?? Infinity) - (right.ate ?? Infinity));
   const purchases = data.purchases.filter((item) => item.date === key);
