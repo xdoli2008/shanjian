@@ -28,6 +28,8 @@ const fields = {
 const env = { ...process.env, LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1', LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1' };
 
 async function installedCli() {
+  // 指定入口脚本（用当前 node 执行）时跳过查找：测试桩和锁定版本都走这里。
+  if (process.env.SHANJIAN_LARK_CLI) return [process.execPath, process.env.SHANJIAN_LARK_CLI];
   if (process.platform !== 'win32') return ['lark-cli'];
   try {
     const { stdout } = await run('where.exe', ['lark-cli.cmd'], { cwd: root, windowsHide: true });
@@ -60,12 +62,54 @@ function serialize(work) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const retryDelays = [1000, 3000, 8000];
-const reads = new Set(['+url-resolve', '+table-list', '+record-list', '+record-get', '+record-download-attachment']);
+// 飞书多维表格频控（官方）：batch_create / batch_update / batch_delete 50 次/秒，list / search / batch_get / fields 20 次/秒，
+// 附件接口未公开。这里取一半当安全线，附件更保守。只保证同类相邻两次调用至少间隔 1000/rate 毫秒，不做令牌桶；
+// 闸门只在进程内生效，多个 worktree 各算各的。
+export const rates = { read: 10, write: 20, attachment: 3 };
+const attachments = new Set(['+record-upload-attachment', '+record-download-attachment']);
+const reads = new Set(['+url-resolve', '+table-list', '+field-list', '+record-list', '+record-get', '+record-search', '+record-download-attachment']);
+// 非限流错误沿用原来的指数退避；限流按飞书 60 秒窗口保守退避。
+export const retryDelays = [1000, 3000, 8000];
+export const rateLimitDelays = [5000, 15000, 45000];
+// 命中限流就把该类闸门速率降半，连续成功这么多次再恢复；降到底也不慢于 1 次/秒，免得越退越死。
+export const recovery = 20;
+const slowest = 1000;
+const gates = new Map();
+
+function gateFor(command) {
+  const kind = attachments.has(command) ? 'attachment' : reads.has(command) ? 'read' : 'write';
+  if (!gates.has(kind)) gates.set(kind, { base: 1000 / rates[kind], interval: 1000 / rates[kind], next: 0, passed: 0 });
+  return gates.get(kind);
+}
+
+// 在串行队列里紧挨着发起调用前取号：间隔按真实发出的时刻算，不会被排队时间稀释。
+async function admit(command) {
+  const gate = gateFor(command);
+  const wait = gate.next - Date.now();
+  if (wait > 0) await sleep(wait);
+  gate.next = Date.now() + gate.interval;
+}
+
+function halve(command) {
+  const gate = gateFor(command);
+  gate.interval = Math.min(slowest, gate.interval * 2);
+  gate.passed = 0;
+}
+
+function recover(command) {
+  const gate = gateFor(command);
+  if (++gate.passed < recovery) return;
+  gate.passed = 0;
+  gate.interval = gate.base;
+  gate.next = Math.min(gate.next, Date.now() + gate.base);
+}
+
+export const isRateLimit = (reason) => /\b429\b|99991400|frequency limit/i.test(reason);
 // DPoP/TPM 错误发生在本机签名阶段，请求没有发出，任何命令都可以重试；超时则请求可能已经到达飞书，
 // 只重试只读命令，写命令交给上层的「先读后写」兜底，避免重复建行。
-function retryable(command, reason) {
-  if (/dpop|TPM/i.test(reason)) return true;
+// 限流（429 / 99991400）是飞书明确拒收、没有处理这次请求，所以写命令重试也不会重复建行。
+export function retryable(command, reason) {
+  if (isRateLimit(reason) || /dpop|TPM/i.test(reason)) return true;
   return /超时|timeout/i.test(reason) && reads.has(command);
 }
 
@@ -95,15 +139,22 @@ async function invoke(args, cwd) {
   }
 }
 
-// 指数退避重试 3 次（1s / 3s / 8s），仍失败才算失败；等待期间队列里的其他调用也一起等 TPM 恢复。
-function lark(args, cwd = root) {
+// 最多重试 3 次，仍失败才算失败；等待期间队列里的其他调用也一起等。限流走 rateLimitDelays 并把闸门降半，其余走 retryDelays。
+export function lark(args, cwd = root) {
   return serialize(async () => {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await invoke(args, cwd);
+        await admit(args[1]);
+        const result = await invoke(args, cwd);
+        recover(args[1]);
+        return result;
       } catch (error) {
-        if (attempt >= retryDelays.length || !retryable(args[1], error.reason ?? error.message)) throw error;
-        await sleep(retryDelays[attempt]);
+        const reason = error.reason ?? error.message;
+        const limited = isRateLimit(reason);
+        const delays = limited ? rateLimitDelays : retryDelays;
+        if (attempt >= delays.length || !retryable(args[1], reason)) throw error;
+        if (limited) halve(args[1]);
+        await sleep(delays[attempt]);
       }
     }
   });
