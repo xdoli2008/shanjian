@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { acquireLock, analyze, buildPlan, dayFields, describePlan, mealFields, mergeFields, ownerKeys, periodFields, planDay, slotRows } from './import-glucose.mjs';import { eightPoints, floor, gmi, glucoseStats, mealReactions, nearest, tierShares } from './glucose.mjs';
+import { acquireLock, analyze, buildPlan, dayFields, describePlan, matchMeal, mealFields, mergeFields, ownerKeys, periodFields, planDay, slotRows } from './import-glucose.mjs';
+import { eightPoints, floor, gmi, glucoseStats, mealReactions, nearest, tierShares } from './glucose.mjs';
 import { collectAttachments } from './diary.mjs';
 
 const minute = 60000;
@@ -249,6 +250,80 @@ test('meal rows the owner re-typed as 纯血糖 are matched as already imported 
   const kept = buildPlan({ analysis, file: parsed, overwrite: true, existing: { ...existing, meals: new Map([['2026-12-01 07:30', noted]]) } }).mealUpserts.find((entry) => entry.key === '2026-12-01 07:30');
   assert.deepEqual(Object.keys(kept.fields), ['餐次名称', '餐后2h', '餐后3h', '餐后4h', '2h采样时间', '下次进食时间']);
   assert.deepEqual(kept.skipped.filter(({ reason }) => reason === '受保护').map(({ key }) => key), ['餐次', '记录类型', '进食时间', '餐前血糖', '餐后1h', '血糖采样详情']);
+});
+
+const mealRow = (id, time, slot, extra = {}) => ({ record_id: id, 餐次: [slot], 记录类型: ['纯血糖'], 进食时间: `2026-12-01T${time}:00.000+08:00`, ...extra });
+const reasonsOf = (item) => Object.fromEntries(item.skipped.map(({ key, reason }) => [key, reason]));
+
+test('event notes from the glucose app go to 豆包原文或备注 when the row has none and never overwrite the owner', () => {
+  const notes = ['两个煮鸡蛋', '', '一个苹果', '杂粮饭 50 g', ''];
+  const noted = { ...parsed, meals: parsed.meals.map((meal, index) => ({ ...meal, note: notes[index] })) };
+  const analysis = analyze(noted);
+  const [breakfast, lunch, snack] = analysis.days[0].reactions;
+  assert.equal(mealFields('2026-12-01', breakfast, 'grid.xlsx')['豆包原文或备注'], '两个煮鸡蛋');
+  assert.equal(mealFields('2026-12-01', lunch, 'grid.xlsx')['豆包原文或备注'], null);
+  const imported = mealRow('recImported', '07:30', '早餐', { '豆包原文或备注': null, 餐前血糖: 7 });
+  const owner = mealRow('recOwner', '18:30', '晚餐', { 记录类型: ['实际'], '热量（kcal）': '378.7', '豆包原文或备注': '主人 12-02 口述：鸡排、虾仁、秋葵' });
+  const existing = { days: new Map(), meals: new Map([['2026-12-01 07:30', imported], ['2026-12-01 18:30', owner]]), report: null, slots: new Map() };
+  const plan = buildPlan({ analysis, file: noted, existing });
+  const byKey = Object.fromEntries(plan.mealUpserts.map((item) => [item.key, item]));
+  // 已导入的空备注行补上；新建的行（15:00 加餐）直接带上；主人自己写了备注的行只是「已有值」。
+  assert.equal(byKey['2026-12-01 07:30'].fields['豆包原文或备注'], '两个煮鸡蛋');
+  assert.equal(byKey['2026-12-01 15:00'].fields['豆包原文或备注'], '一个苹果');
+  assert.equal(reasonsOf(byKey['2026-12-01 18:30'])['豆包原文或备注'], '已有值');
+  assert.equal('豆包原文或备注' in byKey['2026-12-01 12:00'].fields, false);
+  assert.equal(reasonsOf(buildPlan({ analysis, file: noted, existing, overwrite: true }).mealUpserts.find((item) => item.key === '2026-12-01 18:30'))['豆包原文或备注'], '受保护');
+  // 再跑一次：备注已一致，不再写。
+  const rerun = buildPlan({ analysis, file: noted, existing: { ...existing, meals: new Map([['2026-12-01 07:30', { ...imported, '豆包原文或备注': '两个煮鸡蛋' }]]) } });
+  assert.equal(reasonsOf(rerun.mealUpserts.find((item) => item.key === '2026-12-01 07:30'))['豆包原文或备注'], '已一致');
+});
+
+test('meals on the same day and slot within ±2 minutes are the same row: update instead of create', () => {
+  const analysis = analyze(parsed);
+  // 12-02 的情形：主人手记 17:39，Excel 事件 17:38。这里用 12-01 的四顿：07:30 早餐、12:00 午餐、15:00 加餐、18:30 晚餐。
+  const meals = new Map([
+    ['a', mealRow('rec1', '07:31', '早餐')],   // 差 1 分钟 → 同一条
+    ['b', mealRow('rec2', '12:02', '午餐')],   // 差 2 分钟 → 同一条
+    ['c', mealRow('rec3', '15:03', '加餐')],   // 差 3 分钟 → 不是
+    ['d', mealRow('rec4', '18:30', '加餐')],   // 同一分钟但餐次不同 → 不是
+    ['e', mealRow('rec5', '18:29')],           // 同一顿但没填餐次 → 仍认（已有的归类不矛盾）
+  ]);
+  const plan = buildPlan({ analysis, file: parsed, existing: { days: new Map(), meals, report: null, slots: new Map() } });
+  assert.deepEqual(Object.fromEntries(plan.mealUpserts.map((item) => [item.key, item.id])), {
+    '2026-12-01 07:30': 'rec1', '2026-12-01 12:00': 'rec2', '2026-12-01 15:00': null, '2026-12-01 18:30': 'rec5', '2026-12-02 02:00': null,
+  });
+  assert.deepEqual([plan.summary.mealUpdates, plan.summary.mealCreates, plan.summary.mealDuplicates, plan.summary.mealConflicts], [3, 2, 0, 0]);
+  // 餐次相同的 18:29（rec5）和餐次不同的 18:30 加餐（rec4）不会互相当成重复。
+  assert.deepEqual(plan.mealUpserts.find((item) => item.key === '2026-12-01 18:30').duplicates, []);
+  // 跨天不算：12-02 00:01 的晚餐事件不会认 12-01 23:59 的晚餐行，哪怕只差 2 分钟。
+  const beforeMidnight = new Map([['x', mealRow('recLate', '23:59', '晚餐')]]);
+  assert.deepEqual(matchMeal(beforeMidnight, '2026-12-02', { start: shanghai('2026-12-02', '00:01'), slot: '晚餐' }), { row: null, duplicates: [], conflicts: [] });
+});
+
+test('duplicate rows within the tolerance keep the fuller one, mark the empty one for deletion and report both', () => {
+  const analysis = analyze(parsed);
+  const dinner = analysis.days[0].reactions[3];
+  const glucose = Object.fromEntries(Object.entries(mealFields('2026-12-01', dinner, 'grid.xlsx')).filter(([key]) => key !== '豆包原文或备注'));
+  // 主人手记 18:31（有热量、有备注）+ 之前导入生成的 18:29 纯血糖行：保留主人那条，删掉空的那条。
+  const owner = mealRow('recOwner', '18:31', '晚餐', { 记录类型: ['实际'], '热量（kcal）': '378.7', '豆包原文或备注': '主人 12-02 口述：鸡排、虾仁、秋葵' });
+  const generated = { ...glucose, record_id: 'recGen', 进食时间: '2026-12-01T18:29:00.000+08:00' };
+  const plan = buildPlan({ analysis, file: parsed, existing: { days: new Map(), meals: new Map([['owner', owner], ['gen', generated]]), report: null, slots: new Map() } });
+  const kept = plan.mealUpserts.find((item) => item.key === '2026-12-01 18:30');
+  assert.equal(kept.id, 'recOwner');
+  assert.deepEqual(kept.duplicates.map(({ record_id }) => record_id), ['recGen']);
+  assert.deepEqual(kept.conflicts, []);
+  assert.equal(kept.fields['餐前血糖'], 9);
+  assert.deepEqual([plan.summary.mealUpdates, plan.summary.mealCreates, plan.summary.mealDuplicates], [1, 4, 1]);
+  const text = describePlan(plan, analysis, parsed);
+  assert.match(text, /餐次记录：更新 1 条、新建 4 条；[^\n]*；重复行 删除 1 条\n/);
+  assert.match(text, /  2026-12-01 18:30 更新 recOwner：[^\n]*\n    重复行（同日同餐次，相差 ≤ 2 分钟）：保留 recOwner（字段更全）；删除空行 recGen（18:29 纯血糖，无热量无备注）\n/);
+  // 两条都有内容时都不删，报告里请人工合并。
+  const both = { ...owner, record_id: 'recBoth', 进食时间: '2026-12-01T18:29:00.000+08:00' };
+  const conflict = buildPlan({ analysis, file: parsed, existing: { days: new Map(), meals: new Map([['owner', owner], ['both', both]]), report: null, slots: new Map() } });
+  const item = conflict.mealUpserts.find((entry) => entry.key === '2026-12-01 18:30');
+  assert.deepEqual([item.id, item.duplicates, item.conflicts.map(({ record_id }) => record_id)], ['recOwner', [], ['recBoth']]);
+  assert.equal(conflict.summary.mealConflicts, 1);
+  assert.match(describePlan(conflict, analysis, parsed), /都有内容未删，请人工合并 recBoth（18:29 实际）/);
 });
 
 test('a resumed run reuses recorded ids and uploads instead of creating again', () => {

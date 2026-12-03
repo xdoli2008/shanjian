@@ -277,6 +277,14 @@ export function updateRecord(table, id, fieldsToChange) {
   return updateRecords(table, { [id]: fieldsToChange });
 }
 
+// 飞书把 +record-delete 列为高风险写，需要显式 --yes；导入只用它删去重时那条空的餐次行，调用方负责判定。
+export async function deleteRecords(table, ids) {
+  const args = await baseArgs('+record-delete', table);
+  for (const id of ids) args.push('--record-id', id);
+  const result = await lark([...args, '--yes']);
+  if (!result.ok) throw new Error(`飞书「${table}」删除失败。`);
+}
+
 // 附件追加到指定记录的字段；以文件所在目录为工作目录传相对路径，文件名里有中文也不受影响。
 export async function uploadAttachment(table, id, field, file) {
   const args = await baseArgs('+record-upload-attachment', table);
