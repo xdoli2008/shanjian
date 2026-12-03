@@ -47,8 +47,9 @@ def read(path):
                 "摄入热量，消耗热量，药品剂量，血糖值", "运动结束时间",
             ])
             header = [str(cell).strip() if cell is not None else "" for cell in next(sheet.values, ())]
-            # 「时段」列（早餐/午餐/晚餐/加餐）只有新版导出才有，旧版文件没有时留空。
+            # 「时段」列（早餐/午餐/晚餐/加餐）和「事件备注」列（主人手写的食物）只有新版导出才有，旧版文件没有时留空。
             slot_col = header.index("时段") if "时段" in header else None
+            note_col = header.index("事件备注") if "事件备注" in header else None
             for row in rows:
                 start, kind, name, energy, end = (row[index] for index in indexes)
                 if not start:
@@ -62,7 +63,8 @@ def read(path):
                     })
                 elif kind == "饮食":
                     slot = row[slot_col] if slot_col is not None and slot_col < len(row) else None
-                    meals.append({"start": timestamp(start), "slot": str(slot).strip() if slot else ""})
+                    note = row[note_col] if note_col is not None and note_col < len(row) else None
+                    meals.append({"start": timestamp(start), "slot": str(slot).strip() if slot else "", "note": str(note).strip() if note else ""})
         return {"samples": samples, "exercises": exercises, "meals": meals}
     finally:
         book.close()
