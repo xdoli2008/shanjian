@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateDirectory } from './cache.mjs';
 import { createRecords, deleteRecords, parseGlucoseFile, records, recordsByIds, updateRecords, uploadAttachment } from './feishu.mjs';
+import { applyFoods, describeFoodPlan, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
 import { eightPointKeys, eightPoints, gmi, glucoseStats, localClock, localDay, mealReactions, midnight, mealTypes, tierShares, windowSamples } from './glucose.mjs';
 
 const hourMs = 3600000;
@@ -278,7 +279,10 @@ export function planMeal(day, reaction, match, context) {
   const { row } = match;
   const ownerRow = Boolean(row) && !excelMeal.test(row['血糖采样详情'] ?? '');
   const { fields, skipped } = mergeFields(mealFields(day.date, reaction, context.file.name), row, { ...context, ownerRow });
-  return { key, day: day.date, id: row?.record_id ?? context.resumed.ids[`meal:${key}`] ?? null, fields, skipped, duplicates: match.duplicates, conflicts: match.conflicts };
+  return { key, day: day.date, id: row?.record_id ?? context.resumed.ids[`meal:${key}`] ?? null, fields, skipped,
+    duplicates: match.duplicates, conflicts: match.conflicts,
+    // 事件备注（主人手写的食物）留给 food-import 解析成食物明细；旧版 Excel 没有这一列时为空串。
+    note: reaction.meal.note ?? '', slot: reaction.meal.slot, time: localClock(reaction.meal.start), existingNote: row?.['豆包原文或备注'] ?? null };
 }
 
 const reportName = (analysis) => `连续血糖 Excel 导入 ${analysis.dates[0]} ~ ${analysis.dates.at(-1)}`;
@@ -452,6 +456,11 @@ async function execute(plan, analysis, file, options, existing, progress) {
     plan.kept = redundant.filter((row) => linked.has(row.record_id)).map((row) => row.record_id);
   }
 
+  // 带事件备注的餐次：备注 → 食物明细（匹配/新建常吃食物）→ 北京价格补全。已有手工明细的餐次不重复建。
+  const noted = plan.mealUpserts.filter((item) => item.note?.trim());
+  const foods = noted.length ? await applyFoods({ meals: noted }, { price: options.price, log: (line) => console.log(line) }) : null;
+  await record('食物明细', {});
+
   if (!plan.report.id) plan.report.id = (await records('血糖报告', [['报告名称', '==', reportName(analysis)]], ['报告名称']))[0]?.record_id ?? null;
   if (plan.report.id && Object.keys(plan.report.fields).length) await updateRecords('血糖报告', { [plan.report.id]: plan.report.fields });
   else if (!plan.report.id) await createRecords('血糖报告', [plan.report.fields]).then(([id]) => { plan.report.id = id; });
@@ -486,13 +495,24 @@ async function execute(plan, analysis, file, options, existing, progress) {
   plan.summary = summarize(plan);
   const uploaded = plan.dayUpserts.filter((item) => progress.attachments.includes(item.date)).map((item) => item.date);
   await clearProgress();
-  return { ...plan.summary, uploaded };
+  return { ...plan.summary, uploaded, foods };
 }
 
-const usage = '用法：node apps/health-diary/import-glucose.mjs --file <xlsx> [--dry-run] [--no-attach] [--force-attach] [--overwrite] [--json]';
+// 带事件备注的餐次先算一份食物计划给 dry-run / --json 看：解析、匹配、要新建的条目和要查的价（会访问新发地官网，不写飞书）。
+export async function previewFoods(plan, options) {
+  const noted = plan.mealUpserts.filter((item) => item.note?.trim());
+  if (!noted.length) return null;
+  const context = await readFoodContext(noted.map((item) => item.id).filter(Boolean));
+  const planned = planFoods({ meals: noted, catalog: context.catalog, details: context.details });
+  const food = withDetailRows(planned, { catalog: [...context.catalog, ...planned.newEntries], preview: true });
+  const prices = await planPrices(touchedEntries(food), { priceRows: context.priceRows, price: options.price });
+  return { food, prices };
+}
+
+const usage = '用法：node apps/health-diary/import-glucose.mjs --file <xlsx> [--dry-run] [--no-attach] [--force-attach] [--overwrite] [--no-price] [--json]';
 
 function parseArgs(argv) {
-  const options = { dryRun: false, attach: true, forceAttach: false, overwrite: false, json: false };
+  const options = { dryRun: false, attach: true, forceAttach: false, overwrite: false, price: true, json: false };
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
     if (key === '--file' && argv[index + 1]) options.file = argv[++index];
@@ -500,6 +520,7 @@ function parseArgs(argv) {
     else if (key === '--no-attach') options.attach = false;
     else if (key === '--force-attach') options.forceAttach = true;
     else if (key === '--overwrite') options.overwrite = true;
+    else if (key === '--no-price') options.price = false;
     else if (key === '--json') options.json = true;
     else throw new Error(`参数无效：${key || '(空)'}\n${usage}`);
   }
@@ -518,13 +539,21 @@ async function main() {
     if (progress.steps.length) console.log(`上次运行已完成：${progress.steps.join('、')}${progress.attachments.length ? `，附件 ${progress.attachments.join('、')}` : ''}。本次接着做。`);
     const existing = await readExisting(analysis);
     const plan = buildPlan({ analysis, file, existing, overwrite: options.overwrite, attach: options.attach, forceAttach: options.forceAttach, resumed: progress });
-    if (options.json) return console.log(JSON.stringify({ summary: plan.summary, plan, metrics: analysis.period, days: analysis.days.map((day) => ({ date: day.date, stats: day.stats, points: day.points })) }, null, 2));
-    if (options.dryRun) return console.log(`[dry-run] 不会写入飞书。\n${describePlan(plan, analysis, file)}`);
+    const foods = await previewFoods(plan, options);
+    if (options.json) return console.log(JSON.stringify({ summary: plan.summary, plan, metrics: analysis.period, days: analysis.days.map((day) => ({ date: day.date, stats: day.stats, points: day.points })), foods: foods && { plan: foods.food, prices: foods.prices.map(({ entry, ...item }) => ({ food: entry['食物名称'], ...item })) } }, null, 2));
+    if (options.dryRun) return console.log(`[dry-run] 不会写入飞书。\n${describePlan(plan, analysis, file)}${foods ? `\n${describeFoodPlan(foods.food, foods.prices)}` : ''}`);
     console.log(describePlan(plan, analysis, file));
+    if (foods) console.log(describeFoodPlan(foods.food, foods.prices));
     const result = await execute(plan, analysis, file, options, existing, progress);
     const s = result;
     console.log(`已完成：每日总览 更新 ${s.dayUpdates}/新建 ${s.dayCreates}，餐次记录 更新 ${s.mealUpdates}/新建 ${s.mealCreates}，血糖报告 1，时段达标 更新 ${s.slotUpdates}/新建 ${s.slotCreates}，附件 ${result.uploaded.length} 个${result.uploaded.length ? `（${result.uploaded.join('、')}）` : ''}。`);
     if (result.removed?.length || result.kept?.length) console.log(`重复餐次行：已删除空行 ${result.removed?.length ?? 0} 条${result.removed?.length ? `（${result.removed.join('、')}）` : ''}${result.kept?.length ? `；${result.kept.join('、')} 挂有食物明细未删除，请人工合并` : ''}。`);
+    if (result.foods) {
+      const { created, details, notes, prices } = result.foods;
+      const written = prices.filter((item) => item.status === '写入');
+      const missing = prices.filter((item) => /^(查不到|无查价渠道)/.test(item.status)).map((item) => item.entry['食物名称']);
+      console.log(`食物明细：常吃食物新建 ${created.length} 条、食物明细新建 ${details.length} 条、餐次备注补写 ${notes.length} 餐；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
+    }
   } catch (error) {
     if (lock) console.error(`进度文件：${progressPath}（重跑同一文件会接着做）。`);
     throw error;
