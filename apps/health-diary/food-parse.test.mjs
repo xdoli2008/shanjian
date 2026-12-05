@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryOf, gramsFor, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
+import { categoryOf, extractNutrition, gramsFor, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
 
 const brief = ({ 名称, 份量, 单位, 重量g }) => [名称, 份量, 单位, 重量g];
 const catalog = [
@@ -29,9 +29,10 @@ test('解析主人写过的八种份量写法，份量在前在后、带不带�
   assert.deepEqual(parseFoods('一个甜玉米段').items.map(brief), [['甜玉米段', 1, '个', 60]]);
   assert.deepEqual(parseFoods('威化饼干 1 个').items.map(brief), [['威化饼干', 1, '个', 12]]);
   assert.deepEqual(parseFoods('杂粮饭40').items.map(brief), [['杂粮饭', 40, 'g', 40]]);
-  // 12-02 的写法：「+」分隔、份数在前没单位按个、毫升当克、公斤/斤/两换算。
+  // 12-02 的写法：「+」分隔、份数在前没单位按个、毫升当克、公斤/斤/两换算。整斤的肉和鱼超过单项 500 g 上限，进未解析而不是照单全收。
   const mixed = parseFoods('9 颗蓝莓 + 2 煮鸡蛋 + 120 g 散牧水牛酸奶，熟杂粮饭 50 g + 6 虾仁，1斤3两瘦肉 250毫升豆浆 1斤半带鱼');
-  assert.deepEqual(mixed.items.map(brief), [['蓝莓', 9, '颗', 15.3], ['鸡蛋', 2, '个', 110], ['水牛酸奶', 120, 'g', 120], ['杂粮饭', 50, 'g', 50], ['虾仁', 6, '个', 51], ['瘦肉', 650, 'g', 650], ['豆浆', 250, '毫升', 250], ['带鱼', 1.5, '斤', 750]]);
+  assert.deepEqual(mixed.items.map(brief), [['蓝莓', 9, '颗', 15.3], ['鸡蛋', 2, '个', 110], ['水牛酸奶', 120, 'g', 120], ['杂粮饭', 50, 'g', 50], ['虾仁', 6, '个', 51], ['豆浆', 250, '毫升', 250]]);
+  assert.deepEqual(mixed.unparsed.map(({ 名称, 原因 }) => [名称, 原因]), [['瘦肉', '重量超出合理范围（650 g）'], ['带鱼', '重量超出合理范围（750 g）']]);
 });
 
 test('半、一个半、大约/左右这类修饰：半按 ×0.5，修饰词忽略，缺份量与含糊份量进未解析而不是丢掉', () => {
@@ -84,6 +85,62 @@ test('名称匹配：精确 > 别名 > 包含 > 字序，并列最高分算歧�
   assert.deepEqual(hit('鸡'), [null, null, []]);
   assert.equal(normalizeName('咸奶酪味餐包'), '咸乳酪餐包');
   assert.equal(normalizeName('百分之百黑巧'), '100%黑巧克力');
+  // 「小番茄/大西红柿」与「西红柿」、「鸡蛋酱/牛肉丸」与「鸡蛋/牛肉」是不同食品：只差小/大前缀或带产品后缀的不算包含，要精确或别名。
+  assert.deepEqual(hit('水牛的酸奶'), ['散牧散养水牛酸奶', '精确', []]);
+  assert.equal(normalizeName('水牛的酸奶'), '水牛酸奶');
+  assert.deepEqual(hit('小西红柿'), [null, null, []]);
+  assert.deepEqual(hit('大西红柿'), [null, null, []]);
+  assert.deepEqual(hit('鸡蛋酱'), [null, null, []]);
+  assert.deepEqual(hit('鸡蛋卷'), [null, null, []]);
+});
+
+test('主人 12-04 的三条真实备注：语气词、分数份儿、营养总计段、无分隔符连写', () => {
+  const breakfast = parseFoods('134g 西红柿。两个煮鸡蛋，两个黄花鱼丸，一杯散养水牛的酸奶，一个甜玉米段');
+  assert.deepEqual(breakfast.items.map(brief), [['西红柿', 134, 'g', 134], ['鸡蛋', 2, '个', 110], ['黄花鱼丸', 2, '个', 30], ['水牛酸奶', 1, '杯', 120], ['甜玉米段', 1, '个', 60]]);
+  assert.deepEqual([breakfast.unparsed, breakfast.total, breakfast.nutritionSource], [[], null, null]);
+  const lunch = parseFoods('5 只虾 一个奥尔良鸡排。 嗯 1/3 份儿包菜。 四个小番茄 100g 杂粮饭。烤鹰嘴豆 6 粒');
+  assert.deepEqual(lunch.items.map(brief), [['虾', 5, '只', 50], ['奥尔良鸡排', 1, '个', 100], ['包菜', 0.333, '份', 33.3], ['小番茄', 4, '个', 60], ['杂粮饭', 100, 'g', 100], ['鹰嘴豆', 6, '粒', 3]]);
+  assert.deepEqual([lunch.unparsed, lunch.total], [[], null]);
+  const dinner = parseFoods('甜玉米鸡蛋酱罗马生菜5只虾仁洋葱青椒黄瓜鸡胸肉杏鲍菇370 kcal蛋白48g碳水26g');
+  // 9 项：连写的名字按词表拆开，份量「5只」归虾仁（按量词亲和），没写份量的按一份估，总计段抽走不当食物。
+  assert.deepEqual(dinner.items.map(brief), [['甜玉米', 1, '份', 100], ['鸡蛋酱', 1, '份', 100], ['罗马生菜', 1, '份', 100], ['虾仁', 5, '只', 42.5], ['洋葱', 1, '份', 100], ['青椒', 1, '份', 100], ['黄瓜', 1, '份', 100], ['鸡胸肉', 1, '份', 100], ['杏鲍菇', 1, '份', 100]]);
+  assert.deepEqual([dinner.unparsed, dinner.total, dinner.nutritionSource], [[], { kcal: 370, prot: 48, carb: 26, fat: null }, 'note-total']);
+  assert.ok(dinner.items.every((item) => item.默认份量 || item.名称 === '虾仁'));
+  const names = [breakfast, lunch, dinner].flatMap((meal) => meal.items.map((item) => item.名称));
+  for (const bad of ['嗯', '儿包菜', '碳水', '蛋白', 'kcal', '水牛的酸奶']) assert.ok(!names.includes(bad), bad);
+  assert.ok(dinner.items.every((item) => item.份量 <= 20));
+});
+
+test('营养总计段：分隔符、顺序、大小写不限；以热量值为锚，没有热量值时「蛋白 48 g」不当营养抽；标签前紧贴汉字不算', () => {
+  assert.deepEqual(extractNutrition('热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪12g 洋葱'), { text: '  /   /   /   洋葱', total: { kcal: 370, prot: 48, carb: 26, fat: 12 } });
+  assert.deepEqual(extractNutrition('370Kcal 碳水化合物 26 克 蛋白 48克').total, { kcal: 370, prot: 48, carb: 26, fat: null });
+  assert.deepEqual(extractNutrition('总蛋白 30g 净碳水 20g 370kcal'), { text: '     ', total: { kcal: 370, prot: 30, carb: 20, fat: null } });
+  assert.deepEqual(extractNutrition('鸡蛋蛋白 2 个 48g'), { text: '鸡蛋蛋白 2 个 48g', total: null });
+  assert.equal(extractNutrition('蛋白 48 g').total, null);
+  // 有热量值但「蛋白 2 个」没带克数：按食物（蛋清）保留，不抽。
+  const withAnchor = parseFoods('鸡蛋 2 个 蛋白 2 个 370 kcal');
+  assert.deepEqual(withAnchor.items.map(brief), [['鸡蛋', 2, '个', 110], ['蛋白', 2, '个', 110]]);
+  assert.deepEqual(withAnchor.total, { kcal: 370, prot: null, carb: null, fat: null });
+});
+
+test('回归：结构化写法、纯总计无食物名、完全无法解析（返回空并列出原因）、口语助词', () => {
+  assert.deepEqual(parseFoods('洋葱55g大蒜8g').items.map(brief), [['洋葱', 55, 'g', 55], ['大蒜', 8, 'g', 8]]);
+  const onlyTotal = parseFoods('370 kcal 蛋白48g 碳水26g 脂肪12g');
+  assert.deepEqual([onlyTotal.items, onlyTotal.unparsed, onlyTotal.total, onlyTotal.nutritionSource], [[], [], { kcal: 370, prot: 48, carb: 26, fat: 12 }, 'note-total']);
+  const junk = parseFoods('嗯 啊 大概 ??? 2 个');
+  assert.deepEqual([junk.items, junk.total], [[], null]);
+  assert.deepEqual(junk.unparsed.map(({ 名称, 原因 }) => [名称, 原因]), [['', '只有份量没有食物名']]);
+  assert.deepEqual(parseFoods('1 / 3 份 包菜').items.map(brief), [['包菜', 0.333, '份', 33.3]]);
+  assert.deepEqual(parseFoods('吃了两个鸡蛋 喝了一杯酸奶 鸡蛋两个 黄瓜一根').items.map(brief), [['鸡蛋', 2, '个', 110], ['酸奶', 1, '杯', 120], ['鸡蛋', 2, '个', 110], ['黄瓜', 1, '根', 100]]);
+});
+
+test('合理性检查：单项超过 500 g 或超过 20 份/个/只，判为解析失败而不是照单全收', () => {
+  assert.deepEqual(parseFoods('鸡蛋 277 只').unparsed.map(({ 名称, 原因 }) => [名称, 原因]), [['鸡蛋', '份数超出合理范围（277 只）']]);
+  assert.deepEqual(parseFoods('鸡蛋 277 只').items, []);
+  assert.deepEqual(parseFoods('西瓜 6 个 3公斤排骨 25 份花生').unparsed.map(({ 名称, 原因 }) => [名称, 原因]), [['西瓜', '重量超出合理范围（900 g）'], ['排骨', '重量超出合理范围（3000 g）'], ['花生', '份数超出合理范围（25 份）']]);
+  assert.equal(parseFoods('蓝莓 20 颗').items.length, 1);
+  assert.deepEqual(parseFoods('鸡蛋 20 只').unparsed.map(({ 名称, 原因 }) => [名称, 原因]), [['鸡蛋', '重量超出合理范围（2000 g）']]);
+  assert.equal(parseFoods('西红柿 500g').items[0].重量g, 500);
 });
 
 test('新建常吃食物：营养值取成分表通用值并写明来源，散装口径与主人建的条目一致，价格留空', () => {

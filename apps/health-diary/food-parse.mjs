@@ -1,5 +1,6 @@
-// 血糖仪「事件」表的备注（如「洋葱55g大蒜8g…一个甜玉米段」）→ 食物清单；量词→克重换算表、常吃食物匹配和新建条目的营养通用值也在这里。
-// 纯函数，不碰飞书：import-glucose.mjs 处理完餐次后调用，写入与幂等在 food-import.mjs。
+// 血糖仪「事件」表的备注（「134g 西红柿。两个煮鸡蛋…」「洋葱55g大蒜8g」「…杏鲍菇370 kcal蛋白48g碳水26g」）→ 食物清单 + 备注里的营养总计。
+// 量词→克重换算表、常吃食物匹配和新建条目用的营养通用值也在这里。纯函数，不碰飞书：food-import.mjs 调用，写入与幂等在那里。
+// 主人口语备注的几条硬规则（2026-12-04）：备注里有营养总计段就以它为准；语气词不是食物；匹配不到常吃食物不新建条目，列出来交给调用方。
 
 export const massUnits = { 克: 1, g: 1, 公斤: 1000, 千克: 1000, kg: 1000, 斤: 500, 两: 50, 毫升: 1, ml: 1 };
 // 「份」是份量不是固定克数；其余非质量单位都按个数换算。
@@ -67,6 +68,9 @@ export const unitGrams = [
   { food: '黑巧', unit: ['个', '块', '袋'], grams: 5, source: '常吃食物「森昀100%黑巧克力」5 g/袋' },
   { food: '玉米', unit: ['段', '个'], grams: 60, source: '常吃食物「真空免煮水果甜玉米段」每段净粒 60 g' },
   { food: '酸奶', unit: ['杯', '个', '盒'], grams: 120, source: '常吃食物「散牧散养水牛酸奶」120 g/杯' },
+  { food: ['鱼丸', '贡丸', '虾丸', '牛肉丸'], unit: ['个', '颗', '粒'], grams: 15, source: '一颗鱼丸/贡丸按 15 g（常见规格 12-18 g）；通用兜底按品类会落到水产 10 g' },
+  { food: ['小番茄', '圣女果', '圣女番茄', '樱桃番茄'], unit: ['个', '颗', '粒'], grams: 15, source: '圣女果/小番茄一个按 15 g（约 7 个/100 g）；按蔬菜品类的 150 g 是大西红柿的口径' },
+  { food: '鹰嘴豆', unit: ['粒', '颗', '个'], grams: 0.5, source: '干/烤鹰嘴豆一粒约 0.5 g（1 杯干鹰嘴豆约 200 g、约 400 粒）；煮熟的约 1 g' },
 ];
 
 export function gramsFor(unit, { category, food } = {}) {
@@ -93,9 +97,34 @@ export function categoryOf(name) {
   return categoryWords.find(([, pattern]) => pattern.test(text))?.[0] ?? '其他';
 }
 
-// 分隔：句号/逗号/顿号/加号/斜杠/冒号都算；「饮食/早餐：」这类前缀先剥掉。
-const separators = /[。．，,、；;＋+／/｜|\n：:]+/;
+// —— 备注里的营养总计段 ——
+// 形如「370 kcal蛋白48g碳水26g」「热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪 12 g」，分隔符、顺序、大小写不限。
+// 以热量值为锚：有热量数值时「蛋白/碳水/脂肪 + 数值 + 克」才按营养字段抽走；没有热量值时「蛋白 48 g」可能是食物（蛋清），不抽。
+// 标签前不能紧贴汉字（「鸡蛋白 2 个」不是营养字段），「总/净」前缀允许；克数必须带 g/克，免得把「蛋白 2 个」抽走。
+const nutritionPattern = /(?:热量|能量)\s*[:：=]?\s*(?<kcalA>\d+(?:\.\d+)?)(?:\s*(?:kcal|千卡|大卡|卡路里))?|(?<kcalB>\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡|卡路里)|(?<![\u4e00-\u9fa5])(?:总|净)?蛋白(?:质)?\s*[:：=]?\s*(?<prot>\d+(?:\.\d+)?)\s*(?:g|克)|(?<![\u4e00-\u9fa5])(?:总|净)?碳水(?:化合物)?\s*[:：=]?\s*(?<carb>\d+(?:\.\d+)?)\s*(?:g|克)|(?<![\u4e00-\u9fa5])(?:总|净)?(?:脂肪|油脂)\s*[:：=]?\s*(?<fat>\d+(?:\.\d+)?)\s*(?:g|克)/gi;
+export function extractNutrition(text) {
+  const source = String(text ?? '');
+  const total = { kcal: null, prot: null, carb: null, fat: null };
+  const spans = [];
+  for (const match of source.matchAll(nutritionPattern)) {
+    const { kcalA, kcalB, prot, carb, fat } = match.groups;
+    const key = kcalA != null || kcalB != null ? 'kcal' : prot != null ? 'prot' : carb != null ? 'carb' : 'fat';
+    if (total[key] == null) total[key] = Number(kcalA ?? kcalB ?? prot ?? carb ?? fat);
+    spans.push([match.index, match.index + match[0].length]);
+  }
+  if (total.kcal == null) return { text: source, total: null };
+  let body = '';
+  let last = 0;
+  for (const [start, end] of spans) { body += `${source.slice(last, start)} `; last = end; }
+  return { text: body + source.slice(last), total };
+}
+
+// 分隔：句号/逗号/顿号/加号/斜杠/冒号都算；「1/3 份」的斜杠不算；「饮食/早餐：」这类前缀先剥掉。
 const prefix = /^\s*(?:\d{4}-\d{1,2}-\d{1,2}\s*)?(?:\d{1,2}:\d{2}\s*)?(?:饮食|早餐|午餐|晚餐|加餐)?\s*[／/]?\s*(?:饮食|早餐|午餐|晚餐|加餐)?\s*[：:]\s*/;
+const fraction = /(\d)\s*[\/／]\s*(\d)/g;
+const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)/;
+// 语气词、口头语、时态助词：整段删掉，不参与食物名（「嗯 1/3 份儿包菜」的「嗯」不是食物）。
+const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|还有|另外|再加|加了|剩余|再来|吃了|喝了/g;
 // 修饰词：从名称里去掉；带「一些/少许/少量/若干」又没有数字的，份量记为未知而不是丢掉。
 const modifiers = ['差不多', '大约', '大概', '左右', '一些', '少许', '少量', '若干', '新鲜', '散养', '散牧', '有机', '原味', '无糖', '低脂', '脱脂', '全脂', '纯', '再来', '还有', '另外', '再加', '加了', '剩余'];
 const vagueWords = new Set(['一些', '少许', '少量', '若干']);
@@ -111,11 +140,11 @@ export function normalizeName(name, { query = false } = {}) {
   if (query) for (const word of genericWords) if (text.length - word.length >= 2 && text.endsWith(word)) text = text.slice(0, -word.length);
   // 「咸奶酪味餐包」「柠檬味威化」：口味后缀「味」不参与比对。
   text = text.replace(/味(?=.)/g, (char, offset) => offset >= 2 ? '' : char);
-  return text.replace(/[\s（）()·・，,、/／\-_—~～]/g, '');
+  return text.replace(/[\s（）()·・，,、/／\-_—~～了的]/g, '');
 }
 
-// 烹调/温度前缀（熟饭、煮鸡蛋、热咖啡）去掉后至少剩两个字才去，避免「生菜」「生抽」被削成一个字。
-const bare = (name) => name.length >= 3 && /^[熟煮蒸热冰冻]/.test(name) ? name.slice(1) : name;
+// 烹调/温度前缀（熟饭、煮鸡蛋、烤鹰嘴豆、热咖啡）去掉后至少剩两个字才去，避免「生菜」「生抽」被削成一个字。
+const bare = (name) => name.length >= 3 && /^[熟煮蒸热冰冻烤]/.test(name) ? name.slice(1) : name;
 function cleanName(raw) {
   let name = raw.trim();
   let vague = false;
@@ -129,9 +158,11 @@ function cleanName(raw) {
 
 const unitWords = '小碗|大碗|小杯|大杯|小勺|大勺|小份|大份|小块|大块|小袋|小包|小碟|汤匙|茶匙|毫升|公斤|千克|克|勺|杯|碗|碟|片|块|袋|包|根|段|支|条|瓣|朵|罐|瓶|盒|板|把|份|个|只|颗|粒|枚|斤|两|g|kg|ml';
 const unitAliases = { 小碗: '碗', 大碗: '碗', 小杯: '杯', 大杯: '杯', 小勺: '勺', 大勺: '勺', 小份: '份', 大份: '份', 小块: '块', 大块: '块', 小袋: '袋', 小包: '包' };
-const quantity = new RegExp(`(\\d+(?:\\.\\d+)?|[一二三四五六七八九十]+|两|半|几[十百]?)\\s*(${unitWords})?`, 'gi');
+// 数字（含「1/3」分数）、中文数字、两、半；量词可带儿化（「份儿包菜」）。
+const quantity = new RegExp(`(\\d+(?:\\.\\d+)?(?:\\/\\d+(?:\\.\\d+)?)?|[一二三四五六七八九十]+|两|半|几[十百]?)\\s*((?:${unitWords})(?:儿)?)?`, 'gi');
 const chineseDigits = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 function chineseNumber(text) {
+  if (text.includes('/')) return Math.round(text.split('/').reduce((left, right) => Number(left) / Number(right)) * 1000) / 1000;
   if (text === '半') return 0.5;
   if (text === '两') return 2;
   if (/^几/.test(text)) return null;
@@ -149,7 +180,61 @@ const atBoundary = (segment, start, end, number) => {
   return edge(segment[start - 1]) || edge(segment[end]);
 };
 
-function scan(segment) {
+// —— 无分隔符的连写（「洋葱青椒黄瓜鸡胸肉杏鲍菇」「甜玉米鸡蛋酱罗马生菜」）靠词表切分 ——
+// 词表 = 常吃食物目录的名称与别名 + 下面的常见食物词；只在能切出两个以上已知词时才切，免得「奥尔良鸡排」「煮鸡蛋」被拆开。
+// 切出来的单字碎片：后缀字（酱/丝/丁…）并到前一个词（鸡蛋酱），其余并到后一个词（罗马 + 生菜）；
+// 「味」和泛称词（饼干/面包/巧克力…）把前后粘成一个（酸奶味饼干、牛奶面包）。
+const commonFoods = `西红柿 番茄 小番茄 圣女果 樱桃番茄 洋葱 青椒 彩椒 尖椒 辣椒 黄瓜 生菜 罗马生菜 娃娃菜 白菜 大白菜 包菜 卷心菜 甘蓝 紫甘蓝 菠菜 油菜 芹菜 西芹 韭菜 茼蒿 空心菜 苋菜 菜心 芥蓝 芦笋 秋葵 茄子 萝卜 胡萝卜 白萝卜 土豆 马铃薯 红薯 地瓜 紫薯 山药 芋头 莲藕 南瓜 冬瓜 丝瓜 苦瓜 西葫芦 豆角 四季豆 豇豆 豌豆 毛豆 鹰嘴豆 黄豆 黑豆 绿豆 红豆 豆腐 豆干 豆皮 腐竹 豆芽 金针菇 香菇 杏鲍菇 蘑菇 木耳 银耳 平菇 海带 紫菜 蒜苗 香菜 紫苏 西兰花 花椰菜 菜花 甜玉米 玉米 水果玉米 玉米段 竹笋 荸荠 菱角
+鸡蛋 鸭蛋 鹌鹑蛋 咸鸭蛋 皮蛋 酸奶 牛奶 纯牛奶 奶酪 乳酪 芝士 黄油 奶油 炼乳 豆浆 豆奶
+鸡胸肉 鸡胸 鸡腿 鸡排 鸡翅 鸡爪 鸡丁 鸡肉 鸭胸 烤鸭 猪肉 瘦肉 五花肉 排骨 猪排 牛肉 牛排 牛腩 牛腱 羊肉 肉丸 鱼丸 虾丸 贡丸 午餐肉 火腿 培根 香肠 烤肠 腊肠 肉松 叉烧 肥牛 肥羊
+虾仁 大虾 基围虾 青虾 龙虾 虾皮 虾米 螃蟹 鲤鱼 鲫鱼 草鱼 鲈鱼 带鱼 黄花鱼 三文鱼 金枪鱼 鳕鱼 鱿鱼 墨鱼 花蛤 蛤蜊 牡蛎 生蚝 扇贝 海参 鱼片 鱼头
+米饭 杂粮饭 糙米饭 炒饭 小米粥 燕麦 麦片 杂粮 全麦面包 面包 餐包 吐司 馒头 花卷 包子 饺子 水饺 馄饨 面条 米粉 米线 粉丝 意面 烙饼 煎饼 饼干 威化 薯片 锅巴 蛋糕 黑巧克力 巧克力 辣条 爆米花 坚果 核桃 杏仁 花生 芝麻 南瓜子 腰果 开心果 红枣 桂圆 枸杞 葡萄干
+苹果 梨子 橙子 橘子 柚子 柠檬 香蕉 芭蕉 猕猴桃 油桃 李子 葡萄 提子 西瓜 哈密瓜 甜瓜 木瓜 芒果 菠萝 荔枝 龙眼 樱桃 枇杷 蓝莓 草莓 树莓 榴莲 山竹 火龙果 百香果 椰子 牛油果
+咖啡 美式咖啡 拿铁 卡布奇诺 摩卡 绿茶 红茶 乌龙茶 普洱 可乐 雪碧 果汁 橙汁 苹果汁 奶昔 气泡水 苏打水 汽水 啤酒 红酒 白酒 米酒
+橄榄油 紫苏籽油 亚麻籽油 椰子油 酱油 蚝油 豆瓣酱 番茄酱 芝麻酱 花生酱 辣椒酱 甜面酱 沙拉酱 蛋黄酱 千岛酱 蜂蜜 白糖 红糖 胡椒 孜然`;
+export const commonLexicon = { words: new Set(commonFoods.split(/\s+/)), max: 8 };
+const glueWords = new Set(['饼干', '饮料', '饮品', '糖果', '巧克力', '面包', '蛋糕', '餐包', '吐司', '馒头', '花卷', '包子', '饺子', '馄饨', '面条', '米粉', '米线', '粉丝', '意面', '烙饼', '煎饼', '威化', '薯片', '锅巴', '辣条', '肉松', '火腿', '培根', '香肠', '烤肠', '腊肠', '午餐肉', '叉烧']);
+const suffixChars = new Set([...'酱汁泥末丝丁干皮酥糊蓉丸卷饼糕肠头尾骨']);
+const splitAliases = (text) => String(text ?? '').split(/[、,，;；/|\s]+/).filter(Boolean);
+
+// 目录里的名称与别名也进词表（「真空免煮水果甜玉米段」整词优先于「甜玉米」）。
+export function catalogLexicon(rows) {
+  const words = new Set(commonLexicon.words);
+  for (const row of rows ?? []) for (const name of [row['食物名称'], ...splitAliases(row['别名'])]) if (name && name.trim().length >= 2) words.add(name.trim().toLowerCase());
+  return { words, max: Math.max(commonLexicon.max, ...[...words].map((word) => word.length)) };
+}
+
+function splitRun(text, lexicon) {
+  const run = text.replace(/\s+/g, '').replace(/^(?:吃|喝)/, '');
+  // 纯标点、只剩修饰词、没有文字的碎片不是名称。
+  if (!run || !/[\u4e00-\u9fa5A-Za-z0-9]/.test(run) || !cleanName(run).name) return [];
+  if (lexicon.words.has(run.toLowerCase())) return [run];
+  const pieces = [];
+  for (let start = 0; start < run.length;) {
+    let length = Math.min(lexicon.max, run.length - start);
+    while (length >= 2 && !lexicon.words.has(run.slice(start, start + length).toLowerCase())) length -= 1;
+    if (length >= 2) { pieces.push({ text: run.slice(start, start + length), known: true }); start += length; }
+    else { pieces.push({ text: run[start], known: false }); start += 1; }
+  }
+  if (pieces.filter((piece) => piece.known).length < 2) return [run];
+  const words = [];
+  let pending = '';
+  for (const piece of pieces) {
+    if (!piece.known) {
+      if (words.length && suffixChars.has(piece.text)) words[words.length - 1] += piece.text;
+      else pending += piece.text;
+      continue;
+    }
+    const previous = words[words.length - 1];
+    if (previous != null && (glueWords.has(piece.text) || pending === '味')) { words[words.length - 1] = previous + pending + piece.text; pending = ''; continue; }
+    words.push(pending + piece.text);
+    pending = '';
+  }
+  if (pending) { if (!words.length) return [run]; words[words.length - 1] += pending; }
+  return words;
+}
+
+function scan(segment, lexicon) {
   const tokens = [];
   let last = 0;
   for (const match of segment.matchAll(quantity)) {
@@ -157,32 +242,48 @@ function scan(segment) {
     const start = match.index;
     const end = start + raw.length;
     if (!unit && !atBoundary(segment, start, end, number)) continue;
-    const value = chineseNumber(number);
-    const text = segment.slice(last, start).trim();
-    // 只剩修饰词的文字（「大约 2 个苹果」里的「大约」）不是名称。
-    if (text && cleanName(text).name) tokens.push({ kind: 'text', value: text });
-    tokens.push({ kind: 'qty', value, unit: unitAliases[unit] ?? normalizeUnit(unit), number, raw: raw.trim() });
+    for (const text of splitRun(segment.slice(last, start).trim(), lexicon)) tokens.push({ kind: 'text', value: text });
+    tokens.push({ kind: 'qty', value: chineseNumber(number), unit: unit ? normalizeUnit(unit) : null, number, raw: raw.trim() });
     last = end;
   }
-  const rest = segment.slice(last).trim();
-  if (rest) tokens.push({ kind: 'text', value: rest });
+  for (const text of splitRun(segment.slice(last).trim(), lexicon)) tokens.push({ kind: 'text', value: text });
   return tokens;
 }
 
 // 名称和份量相邻就配对，谁前谁后都行：「洋葱55g」「5g 生可可粉」；一个段落里没有份量的名称保留为「缺份量」。
+// 份量前面连着几个名称时只配一个，其余按缺份量保留，不丢；前后都有名称时（「罗马生菜5只虾仁」）称重单位跟前面的名字，
+// 个/只/杯这类量词归更配的那个（按量词表里具体食物 > 品类 > 通用兜底判亲和，平手跟前面的名字）。
+const affinity = (name, unit) => {
+  const rows = unitGrams.filter((row) => [].concat(row.unit).includes(unit));
+  const food = normalizeName(name);
+  return rows.some((row) => row.food && [].concat(row.food).some((item) => food.includes(normalizeName(item)))) ? 3
+    : rows.some((row) => row.category === categoryOf(name)) ? 2 : rows.some((row) => !row.food && !row.category) ? 1 : 0;
+};
 function bind(tokens) {
   const items = [];
   let pendingText = null;
   let pendingQty = null;
   let justEmitted = false;
-  const emit = (name, qty, order) => items.push({ 名称: name, 份量: qty?.value ?? null, 单位: qty?.unit ?? null, order, 原文: qty ? (order === 'name-first' ? `${name}${qty.raw}` : `${qty.raw} ${name}`) : name });
-  for (const token of tokens) {
+  const emit = (name, qty, order) => items.push({ 名称: name, 份量: qty?.value ?? null, 单位: qty?.unit ?? null, order, 原文: (qty ? (order === 'name-first' ? `${name}${qty.raw}` : `${qty.raw} ${name}`) : name).trim() });
+  for (const [index, token] of tokens.entries()) {
     if (token.kind === 'text') {
       justEmitted = false;
-      if (pendingQty) { emit(token.value, pendingQty, 'qty-first'); pendingQty = null; } else pendingText = token.value;
+      if (pendingQty) { emit(token.value, pendingQty, 'qty-first'); pendingQty = null; }
+      else { if (pendingText) emit(pendingText, null, null); pendingText = token.value; }
       continue;
     }
-    if (pendingText) { emit(pendingText, token, 'name-first'); pendingText = null; justEmitted = true; }
+    if (pendingText) {
+      const next = tokens[index + 1];
+      if (next?.kind === 'text' && !isMass(token.unit) && affinity(next.value, token.unit) > affinity(pendingText, token.unit)) {
+        emit(pendingText, null, null);
+        emit(next.value, token, 'qty-first');
+        tokens[index + 1] = { kind: 'skip' };
+      } else emit(pendingText, token, 'name-first');
+      pendingText = null;
+      justEmitted = true;
+      continue;
+    }
+    if (token.kind === 'skip') continue;
     // 「一个半」「西红柿一个半」：紧跟在份量后面的「半」加到那份上。
     else if (token.number === '半' && (pendingQty || justEmitted)) {
       if (pendingQty) pendingQty = { ...pendingQty, value: (pendingQty.value ?? 0) + 0.5, raw: `${pendingQty.raw}半` };
@@ -198,32 +299,43 @@ function bind(tokens) {
   return items;
 }
 
-export const normalizeUnit = (unit) => {
-  const text = String(unit ?? '').toLowerCase();
-  return text || null;
-};
+export const normalizeUnit = (unit) => String(unit ?? '').toLowerCase().replace(/儿$/, '') || null;
 const round = (value, digits = 1) => value == null || !Number.isFinite(value) ? null : Number(value.toFixed(digits));
 
-// 解析一段备注 → { items: [{ 名称, 份量, 单位, 重量g, 原文, 依据 }], unparsed: [{ 名称, 原文, 原因 }] }。
+// 合理性检查：单项超过 500 g 或超过 20 份/个/只，多半是拆错了（「鸡蛋 277 只」「四个小番茄 600 g」），判为解析失败而不是照单全收。
+const portionLimit = ({ 份量, 单位 }, grams) => {
+  if ((isCount(单位) || 单位 === '份') && 份量 > 20) return `份数超出合理范围（${份量} ${单位}）`;
+  if (grams > 500) return `重量超出合理范围（${grams} g）`;
+  return null;
+};
+
+// 解析一段备注 → { items, unparsed, total, nutritionSource }。
+// items：[{ 名称, 份量, 单位, 重量g, 依据, 原文, 默认份量? }]；unparsed：[{ 名称, 原文, 原因 }]；total：备注里的营养总计（没有热量值为 null），此时 nutritionSource = 'note-total'。
 // 重量g 只用量词默认表；匹配到常吃食物后用 resolveGrams 按条目的每份重量重算。
-export function parseFoods(text) {
+export function parseFoods(text, { lexicon = commonLexicon } = {}) {
+  const { text: stripped, total } = extractNutrition(text);
   const items = [];
   const unparsed = [];
-  for (const segment of String(text ?? '').replace(prefix, '').split(separators)) {
+  const body = stripped.replace(prefix, '').replace(fraction, '$1/$2').replace(noise, ' ');
+  for (const segment of body.split(separators)) {
     if (!segment.trim()) continue;
-    for (const item of bind(scan(segment.trim()))) {
+    for (const item of bind(scan(segment.trim(), lexicon))) {
       const { name, vague } = cleanName(item.名称);
       const { 原文, order, 份量 } = item;
       if (!name) { unparsed.push({ 名称: '', 原文, 原因: '只有份量没有食物名' }); continue; }
-      // 份数在前没单位（「6 虾仁」）按个数；名称在前没单位（「杂粮饭40」）按克。
-      const entry = { 名称: name, 份量, 单位: item.单位 ?? (份量 == null ? null : order === 'qty-first' ? '个' : 'g'), 原文 };
-      if (份量 == null) { unparsed.push({ 名称: name, 原文, 原因: vague ? '份量含糊（少量/一些）' : '缺份量' }); continue; }
+      // 备注带营养总计时，没写份量的名称按一份估算（总计段是权威合计，成分比每项的份量更要紧）；没有总计段照旧进未解析。
+      const defaultPortion = 份量 == null && total != null && !vague;
+      const entry = { 名称: name, 份量: defaultPortion ? 1 : 份量, 单位: defaultPortion ? '份' : item.单位 ?? (份量 == null ? null : order === 'qty-first' ? '个' : 'g'), 原文 };
+      if (defaultPortion) entry.默认份量 = true;
+      if (entry.份量 == null) { unparsed.push({ 名称: name, 原文, 原因: vague ? '份量含糊（少量/一些）' : '缺份量' }); continue; }
       const grams = resolveGrams(entry, null);
-      items.push({ ...entry, 重量g: grams.grams, 依据: grams.basis });
+      const limit = portionLimit(entry, grams.grams);
+      if (limit) { unparsed.push({ 名称: name, 原文, 原因: limit }); continue; }
+      items.push({ ...entry, 重量g: grams.grams, 依据: defaultPortion ? `缺份量（备注有总计）：${grams.basis}` : grams.basis });
       if (grams.grams == null) unparsed.push({ 名称: name, 原文, 原因: grams.basis });
     }
   }
-  return { items, unparsed };
+  return { items, unparsed, total, nutritionSource: total ? 'note-total' : null };
 }
 
 // 重量：称重单位直接换算；个数优先套常吃食物的每份重量（一个威化 = 一支 12 g），再查量词默认表。
@@ -241,17 +353,23 @@ export function resolveGrams(item, entry) {
   return hit ? { grams: round(item.份量 * hit.grams), basis: `默认每${unit} ${hit.grams} g：${hit.source}` } : { grams: null, basis: `量词「${unit}」没有换算依据` };
 }
 
-const splitAliases = (text) => String(text ?? '').split(/[、,，;；/|\s]+/).filter(Boolean);
 const isSubsequence = (query, name) => {
   let index = 0;
   for (const ch of name) if (ch === query[index]) index += 1;
   return index === query.length;
 };
+// 「小番茄/小米/小葱」和「番茄/米/葱」常是不同食物：只差一个「小/大」前缀的不算包含，要精确或别名才行。
+const sizeVariant = (long, short) => long.length === short.length + 1 && /^[大小]/.test(long) && long.endsWith(short);
+// 「鸡蛋酱/牛肉丸/鸡蛋卷」是另一种食品，不是「鸡蛋/牛肉」：名称后接这些产品后缀的也不算包含。
+const productSuffix = /^[酱汁泥干肠丸饼糕卷面粉茶糖酥罐头奶酪油]/;
+const productVariant = (query, name) => query.length > name.length && query.startsWith(name) && productSuffix.test(query.slice(name.length));
+const contains = (query, name) => (name.includes(query) || query.includes(name))
+  && !sizeVariant(query, name) && !sizeVariant(name, query) && !productVariant(query, name);
 function scoreEntry(query, row) {
   let best = { score: 0, method: null };
   for (const name of [row['食物名称'], ...splitAliases(row['别名'])].map(normalizeName).filter(Boolean)) {
     if (name === query) return { score: 100, method: '精确' };
-    const hit = query.length >= 2 && (name.includes(query) || query.includes(name))
+    const hit = query.length >= 2 && contains(query, name)
       ? { score: 80 + Math.round(15 * Math.min(name.length, query.length) / Math.max(name.length, query.length)), method: '包含' }
       : query.length >= 2 && isSubsequence(query, name) ? { score: 60 + Math.round(20 * query.length / name.length), method: '字序' } : null;
     if (hit && hit.score > best.score) best = hit;
@@ -259,7 +377,7 @@ function scoreEntry(query, row) {
   return best;
 }
 
-// 名称匹配常吃食物：精确（名称或别名）> 包含 > 字序；并列最高分视为歧义不匹配，交由上层新建。
+// 名称匹配常吃食物：精确（名称或别名）> 包含 > 字序；并列最高分视为歧义不匹配。匹配不到由调用方决定（不自动新建）。
 export function matchFood(name, rows) {
   const query = normalizeName(name, { query: true });
   const scored = rows.map((row) => ({ row, ...scoreEntry(query, row) })).filter((item) => item.score >= 60).sort((left, right) => right.score - left.score);
@@ -270,6 +388,7 @@ export function matchFood(name, rows) {
 }
 
 // 新建常吃食物用的营养通用值（每 100 g 可食部）。优先中国食物成分表第 6 版；表里没有的注明替代来源。
+// 导入管线不再自动新建条目；主人在备注里写了目录没有的食物时由调用方拿这些值补建。
 export const foodNutrition = [
   { name: '蓝莓', aliases: ['蓝梅'], category: '水果', per100: { energy: 57, protein: 0.7, fat: 0.3, carbs: 14.5, fiber: 2.4, sodium: 1 },
     source: '中国食物成分表（第6版）未收录蓝莓；USDA FoodData Central 090052 Blueberries, raw：每 100 g 57 kcal、蛋白质 0.7 g、脂肪 0.3 g、碳水 14.5 g、膳食纤维 2.4 g、钠 1 mg' },
@@ -294,7 +413,7 @@ export function nutritionFor(name) {
     ?? null;
 }
 
-// 新建常吃食物的行：散装口径与主人 12-03 建的条目一致——每份 1 g，每份营养 = 每克值，每100g 字段 = 每百克值；价格留空待补。
+// 补建常吃食物的行：散装口径与主人 12-03 建的条目一致——每份 1 g，每份营养 = 每克值，每100g 字段 = 每百克值；价格留空待补。
 export function newEntryFields(name, { date } = {}) {
   const nutrition = nutritionFor(name);
   const per100 = nutrition?.per100 ?? {};

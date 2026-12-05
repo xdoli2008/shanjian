@@ -498,13 +498,13 @@ async function execute(plan, analysis, file, options, existing, progress) {
   return { ...plan.summary, uploaded, foods };
 }
 
-// 带事件备注的餐次先算一份食物计划给 dry-run / --json 看：解析、匹配、要新建的条目和要查的价（会访问新发地官网，不写飞书）。
+// 带事件备注的餐次先算一份食物计划给 dry-run / --json 看：解析、匹配、要查的价（会访问新发地官网，不写飞书）。
 export async function previewFoods(plan, options) {
   const noted = plan.mealUpserts.filter((item) => item.note?.trim());
   if (!noted.length) return null;
   const context = await readFoodContext(noted.map((item) => item.id).filter(Boolean));
   const planned = planFoods({ meals: noted, catalog: context.catalog, details: context.details });
-  const food = withDetailRows(planned, { catalog: [...context.catalog, ...planned.newEntries], preview: true });
+  const food = withDetailRows(planned, { catalog: context.catalog, preview: true });
   const prices = await planPrices(touchedEntries(food), { priceRows: context.priceRows, price: options.price });
   return { food, prices };
 }
@@ -549,10 +549,11 @@ async function main() {
     console.log(`已完成：每日总览 更新 ${s.dayUpdates}/新建 ${s.dayCreates}，餐次记录 更新 ${s.mealUpdates}/新建 ${s.mealCreates}，血糖报告 1，时段达标 更新 ${s.slotUpdates}/新建 ${s.slotCreates}，附件 ${result.uploaded.length} 个${result.uploaded.length ? `（${result.uploaded.join('、')}）` : ''}。`);
     if (result.removed?.length || result.kept?.length) console.log(`重复餐次行：已删除空行 ${result.removed?.length ?? 0} 条${result.removed?.length ? `（${result.removed.join('、')}）` : ''}${result.kept?.length ? `；${result.kept.join('、')} 挂有食物明细未删除，请人工合并` : ''}。`);
     if (result.foods) {
-      const { created, details, notes, prices } = result.foods;
+      const { details, notes, prices } = result.foods;
+      const unmatched = [...new Set(result.foods.plans.flatMap((plan) => plan.unmatched))];
       const written = prices.filter((item) => item.status === '写入');
       const missing = prices.filter((item) => /^(查不到|无查价渠道)/.test(item.status)).map((item) => item.entry['食物名称']);
-      console.log(`食物明细：常吃食物新建 ${created.length} 条、食物明细新建 ${details.length} 条、餐次备注补写 ${notes.length} 餐；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
+      console.log(`食物明细：食物明细新建 ${details.length} 条、餐次备注补写 ${notes.length} 餐、未匹配常吃食物 ${unmatched.length} 项${unmatched.length ? `（${unmatched.join('、')}，未自动新建，待补条目后重跑）` : ''}；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
     }
   } catch (error) {
     if (lock) console.error(`进度文件：${progressPath}（重跑同一文件会接着做）。`);
