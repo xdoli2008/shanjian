@@ -18,3 +18,4 @@ playwright-report/
 *.key
 *.p12
 *.pfx
+tmp-import/
