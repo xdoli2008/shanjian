@@ -25,6 +25,17 @@ def positions(sheet, expected):
     return rows, [header.index(column) for column in expected]
 
 
+def kcal(value):
+    """「摄入热量，消耗热量…」列对饮食行是这餐的摄入热量：数值或数字字符串才算，空白、文字、非数值当作没填（None）。"""
+    if not isinstance(value, (int, float, str)) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def read(path):
     book = load_workbook(path, read_only=True, data_only=True)
     try:
@@ -64,7 +75,7 @@ def read(path):
                 elif kind == "饮食":
                     slot = row[slot_col] if slot_col is not None and slot_col < len(row) else None
                     note = row[note_col] if note_col is not None and note_col < len(row) else None
-                    meals.append({"start": timestamp(start), "slot": str(slot).strip() if slot else "", "note": str(note).strip() if note else ""})
+                    meals.append({"start": timestamp(start), "slot": str(slot).strip() if slot else "", "note": str(note).strip() if note else "", "energy": kcal(energy)})
         return {"samples": samples, "exercises": exercises, "meals": meals}
     finally:
         book.close()

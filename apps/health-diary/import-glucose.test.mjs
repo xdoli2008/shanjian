@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { acquireLock, analyze, buildPlan, dayFields, describePlan, matchMeal, mealFields, mergeFields, ownerKeys, periodFields, planDay, slotRows } from './import-glucose.mjs';
 import { eightPoints, floor, gmi, glucoseStats, mealReactions, nearest, tierShares } from './glucose.mjs';
 import { collectAttachments } from './diary.mjs';
+import { energyKeys, planFoods, withDetailRows } from './food-import.mjs';
 
 const minute = 60000;
 const hour = 60 * minute;
@@ -324,6 +325,63 @@ test('duplicate rows within the tolerance keep the fuller one, mark the empty on
   assert.deepEqual([item.id, item.duplicates, item.conflicts.map(({ record_id }) => record_id)], ['recOwner', [], ['recBoth']]);
   assert.equal(conflict.summary.mealConflicts, 1);
   assert.match(describePlan(conflict, analysis, parsed), /都有内容未删，请人工合并 recBoth（18:29 实际）/);
+});
+
+// 12-04 三条真实备注 + 事件表热量（只有晚餐填了 370），再加两条新记法的假设行：午餐只写「吃了啥 + 约 600 kcal」，加餐带区间，12-02 早餐事件表 500 而备注写约 600。
+const estimated = { ...parsed, meals: [
+  { start: shanghai('2026-12-01', '07:30'), slot: '早餐', note: '134g 西红柿。两个煮鸡蛋，两个黄花鱼丸，一杯散养水牛的酸奶，一个甜玉米段', energy: null },
+  { start: shanghai('2026-12-01', '12:00'), slot: '午餐', note: '中午吃了炒菜和米饭，约 600 kcal', energy: null },
+  { start: shanghai('2026-12-01', '15:00'), slot: '加餐', note: '一个苹果 550–650 kcal', energy: null },
+  { start: shanghai('2026-12-01', '18:30'), slot: '晚餐', note: '甜玉米鸡蛋酱罗马生菜5只虾仁洋葱青椒黄瓜鸡胸肉杏鲍菇370 kcal蛋白48g碳水26g', energy: 370 },
+  { start: shanghai('2026-12-02', '02:00'), slot: '早餐', note: '约 600 kcal', energy: 500 },
+] };
+const energyOf = (item) => Object.fromEntries(energyKeys.filter((key) => key in item.fields).map((key) => [key, item.fields[key]]));
+const energyReasons = (item) => Object.fromEntries(item.skipped.filter(({ key }) => energyKeys.includes(key)).map(({ key, reason }) => [key, reason]));
+const none = { days: new Map(), meals: new Map(), report: null, slots: new Map() };
+
+test('事件表的摄入热量与备注里的估算写进整餐热量录入并标「豆包估算」：区间取中位并记上下限，事件表有值时备注的单值不用、区间照补', () => {
+  const analysis = analyze(estimated);
+  const plan = buildPlan({ analysis, file: estimated, existing: none });
+  const byKey = Object.fromEntries(plan.mealUpserts.map((item) => [item.key, item]));
+  assert.deepEqual(Object.fromEntries(Object.entries(byKey).map(([key, item]) => [key, energyOf(item)])), {
+    '2026-12-01 07:30': {},
+    '2026-12-01 12:00': { '整餐热量录入（kcal）': 600, '热量来源': ['豆包估算'] },
+    '2026-12-01 15:00': { '整餐热量录入（kcal）': 600, '热量来源': ['豆包估算'], '热量区间下限（kcal）': 550, '热量区间上限（kcal）': 650 },
+    '2026-12-01 18:30': { '整餐热量录入（kcal）': 370, '热量来源': ['豆包估算'] },
+    '2026-12-02 02:00': { '整餐热量录入（kcal）': 500, '热量来源': ['豆包估算'] },
+  });
+  assert.equal('整餐热量录入（kcal）' in mealFields('2026-12-01', analysis.days[0].reactions[0], 'grid.xlsx'), false);
+  assert.match(describePlan(plan, analysis, estimated), /2026-12-01 18:30 新建：[^\n]*豆包原文或备注、整餐热量录入（kcal）、热量来源/);
+  // 备注照常交给食物管线，热量处理不打断它：晚餐那段还是 9 项（这里没有目录，全部列为未匹配、不新建）；午餐列出炒菜、米饭，明细为空，不报错。
+  const noted = plan.mealUpserts.filter((item) => item.note?.trim()).map((item) => ({ ...item, id: item.id ?? `rec-${item.key}` }));
+  const food = withDetailRows(planFoods({ meals: noted, catalog: [] }), { catalog: [], preview: true });
+  const [breakfast, lunch, snack, dinner, morning] = food.plans;
+  assert.deepEqual([breakfast.resolved.length, lunch.resolved.map((item) => item.名称), lunch.unmatched, snack.unmatched, dinner.resolved.length, morning.resolved.length], [5, ['炒菜', '米饭'], ['炒菜', '米饭'], ['苹果'], 9, 0]);
+  assert.deepEqual([food.details, dinner.total, dinner.estimate], [[], { kcal: 370, prot: 48, carb: 26, fat: null }, { low: null, high: null, hedged: false }]);
+});
+
+test('行里已有整餐热量录入（主人手填或上次导入）就不被导入覆盖：录入与来源一起跳过，--overwrite 也不动；录入一致时才补空的来源', () => {
+  const analysis = analyze(estimated);
+  const key = '2026-12-01 18:30';
+  // 主人手填 450、来源「实测」；事件表说 370。默认只补空 → 已有值；--overwrite → 受保护。来源不会被改成豆包估算。
+  const hand = mealRow('recHand', '18:30', '晚餐', { 记录类型: ['实际'], '整餐热量录入（kcal）': 450, '热量来源': ['实测'] });
+  const existing = { ...none, meals: new Map([[key, hand]]) };
+  const kept = buildPlan({ analysis, file: estimated, existing }).mealUpserts.find((item) => item.key === key);
+  assert.deepEqual([kept.id, energyOf(kept), energyReasons(kept)], ['recHand', {}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值' }]);
+  const forced = buildPlan({ analysis, file: estimated, existing, overwrite: true }).mealUpserts.find((item) => item.key === key);
+  assert.deepEqual([energyOf(forced), energyReasons(forced)], [{}, { '整餐热量录入（kcal）': '受保护', '热量来源': '受保护' }]);
+  // 手填的录入但来源还空着（11-26 早餐的情形）：事件表的值与手填不一致时，来源照样不写。
+  const unlabeled = { ...none, meals: new Map([[key, mealRow('recManual', '18:30', '晚餐', { 记录类型: ['实际'], '整餐热量录入（kcal）': 450 })]]) };
+  const quiet = buildPlan({ analysis, file: estimated, existing: unlabeled }).mealUpserts.find((item) => item.key === key);
+  assert.deepEqual([energyOf(quiet), energyReasons(quiet)], [{}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值' }]);
+  // 上次导入写过 370 / 豆包估算：再跑是「已一致」，零写入。
+  const done = { ...none, meals: new Map([[key, mealRow('recDone', '18:30', '晚餐', { '整餐热量录入（kcal）': 370, '热量来源': ['豆包估算'] })]]) };
+  const rerun = buildPlan({ analysis, file: estimated, existing: done }).mealUpserts.find((item) => item.key === key);
+  assert.deepEqual([energyOf(rerun), energyReasons(rerun)], [{}, { '整餐热量录入（kcal）': '已一致', '热量来源': '已一致' }]);
+  // 人工照事件表填过同样的 370、来源空着：录入已一致，来源补上「豆包估算」。
+  const sameValue = { ...none, meals: new Map([[key, mealRow('recSame', '18:30', '晚餐', { 记录类型: ['实际'], '整餐热量录入（kcal）': 370 })]]) };
+  const filled = buildPlan({ analysis, file: estimated, existing: sameValue }).mealUpserts.find((item) => item.key === key);
+  assert.deepEqual([energyOf(filled), energyReasons(filled)], [{ '热量来源': ['豆包估算'] }, { '整餐热量录入（kcal）': '已一致' }]);
 });
 
 test('a resumed run reuses recorded ids and uploads instead of creating again', () => {

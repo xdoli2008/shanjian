@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { categoryOf, extractNutrition, gramsFor, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
 
 const brief = ({ 名称, 份量, 单位, 重量g }) => [名称, 份量, 单位, 重量g];
+// 没有区间、不是约数的热量：estimate 的固定形状。
+const exact = { low: null, high: null, hedged: false };
 const catalog = [
   { record_id: 'a', 食物名称: '散牧散养水牛酸奶', 别名: '散养水牛酸奶', 每份单位: '杯', '每份重量（g）': 120 },
   { record_id: 'b', 食物名称: '糖学友咸乳酪夹心餐包', 别名: null, 每份单位: '个', '每份重量（g）': 48 },
@@ -112,15 +114,35 @@ test('主人 12-04 的三条真实备注：语气词、分数份儿、营养总�
 });
 
 test('营养总计段：分隔符、顺序、大小写不限；以热量值为锚，没有热量值时「蛋白 48 g」不当营养抽；标签前紧贴汉字不算', () => {
-  assert.deepEqual(extractNutrition('热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪12g 洋葱'), { text: '  /   /   /   洋葱', total: { kcal: 370, prot: 48, carb: 26, fat: 12 } });
+  assert.deepEqual(extractNutrition('热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪12g 洋葱'), { text: '  /   /   /   洋葱', total: { kcal: 370, prot: 48, carb: 26, fat: 12 }, estimate: exact });
   assert.deepEqual(extractNutrition('370Kcal 碳水化合物 26 克 蛋白 48克').total, { kcal: 370, prot: 48, carb: 26, fat: null });
-  assert.deepEqual(extractNutrition('总蛋白 30g 净碳水 20g 370kcal'), { text: '     ', total: { kcal: 370, prot: 30, carb: 20, fat: null } });
-  assert.deepEqual(extractNutrition('鸡蛋蛋白 2 个 48g'), { text: '鸡蛋蛋白 2 个 48g', total: null });
+  assert.deepEqual(extractNutrition('总蛋白 30g 净碳水 20g 370kcal'), { text: '     ', total: { kcal: 370, prot: 30, carb: 20, fat: null }, estimate: exact });
+  assert.deepEqual(extractNutrition('鸡蛋蛋白 2 个 48g'), { text: '鸡蛋蛋白 2 个 48g', total: null, estimate: null });
   assert.equal(extractNutrition('蛋白 48 g').total, null);
   // 有热量值但「蛋白 2 个」没带克数：按食物（蛋清）保留，不抽。
   const withAnchor = parseFoods('鸡蛋 2 个 蛋白 2 个 370 kcal');
   assert.deepEqual(withAnchor.items.map(brief), [['鸡蛋', 2, '个', 110], ['蛋白', 2, '个', 110]]);
   assert.deepEqual(withAnchor.total, { kcal: 370, prot: null, carb: null, fat: null });
+});
+
+test('整餐热量区间与约数：550–650 / 550~650 / 550 到 650 取中位并记上下限；约/大概/~/左右 开头结尾的是估算；上限不再被当成单值', () => {
+  const range = { text: ' ', total: { kcal: 600, prot: null, carb: null, fat: null }, estimate: { low: 550, high: 650, hedged: true } };
+  for (const note of ['550~650 kcal', '550 到 650 kcal', '550至650千卡', '热量 550~650', '能量 550-650 千卡']) assert.deepEqual(extractNutrition(note), range, note);
+  assert.deepEqual(extractNutrition('晚餐 550–650 kcal'), { ...range, text: '晚餐  ' });
+  const about = (note) => extractNutrition(note).estimate;
+  for (const note of ['约 600 kcal', '大概600大卡', '~600 kcal', '600 kcal 左右', '估计有 600 千卡']) assert.deepEqual(about(note), { low: null, high: null, hedged: true }, note);
+  assert.deepEqual(about('370 kcal蛋白48g碳水26g'), exact);
+  // 克数区间、既没单位也没标签的区间不是热量。
+  assert.deepEqual(extractNutrition('鸡蛋 2 个 550-650 g').total, null);
+  assert.equal(extractNutrition('550-650').total, null);
+  // 简述型备注（2026-12-05 起早午餐只写吃了啥加大致热量）：「午餐」「中午」「约」不是食物，「和」分开并列的两样，匹配不到的只列名。
+  const vague = parseFoods('中午吃了炒菜和米饭，约 600 kcal');
+  assert.deepEqual([vague.items.map(brief), vague.unparsed, vague.total, vague.estimate], [[['炒菜', 1, '份', 100], ['米饭', 1, '份', 100]], [], { kcal: 600, prot: null, carb: null, fat: null }, { low: null, high: null, hedged: true }]);
+  assert.deepEqual(parseFoods('奥尔良鸡排 杂粮饭，约 600 kcal').items.map(brief), [['奥尔良鸡排', 1, '份', 100], ['杂粮饭', 1, '份', 100]]);
+  // 只写了热量：什么食物都解析不出来，也不报错。
+  assert.deepEqual([parseFoods('550–650 kcal').items, parseFoods('约 600 kcal').items, parseFoods('大概600大卡').unparsed], [[], [], []]);
+  assert.deepEqual(parseFoods('午餐 5 只虾').items.map(brief), [['虾', 5, '只', 50]]);
+  assert.deepEqual(parseFoods('鸡蛋 2 个和酸奶 1 杯').items.map(brief), [['鸡蛋', 2, '个', 110], ['酸奶', 1, '杯', 120]]);
 });
 
 test('回归：结构化写法、纯总计无食物名、完全无法解析（返回空并列出原因）、口语助词', () => {

@@ -1,6 +1,7 @@
 // 血糖仪「事件」表的备注（「134g 西红柿。两个煮鸡蛋…」「洋葱55g大蒜8g」「…杏鲍菇370 kcal蛋白48g碳水26g」）→ 食物清单 + 备注里的营养总计。
 // 量词→克重换算表、常吃食物匹配和新建条目用的营养通用值也在这里。纯函数，不碰飞书：food-import.mjs 调用，写入与幂等在那里。
 // 主人口语备注的几条硬规则（2026-12-04）：备注里有营养总计段就以它为准；语气词不是食物；匹配不到常吃食物不新建条目，列出来交给调用方。
+// 2026-12-05 起早午餐只写「中午吃了啥」级别的简述加一个大致热量（约 600 kcal / 550–650 kcal）：区间取中位，估算值不拿来缩放明细。
 
 export const massUnits = { 克: 1, g: 1, 公斤: 1000, 千克: 1000, kg: 1000, 斤: 500, 两: 50, 毫升: 1, ml: 1 };
 // 「份」是份量不是固定克数；其余非质量单位都按个数换算。
@@ -97,34 +98,57 @@ export function categoryOf(name) {
   return categoryWords.find(([, pattern]) => pattern.test(text))?.[0] ?? '其他';
 }
 
-// —— 备注里的营养总计段 ——
-// 形如「370 kcal蛋白48g碳水26g」「热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪 12 g」，分隔符、顺序、大小写不限。
+// —— 备注里的整餐热量与营养总计段 ——
+// 总计段形如「370 kcal蛋白48g碳水26g」「热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪 12 g」，分隔符、顺序、大小写不限。
 // 以热量值为锚：有热量数值时「蛋白/碳水/脂肪 + 数值 + 克」才按营养字段抽走；没有热量值时「蛋白 48 g」可能是食物（蛋清），不抽。
 // 标签前不能紧贴汉字（「鸡蛋白 2 个」不是营养字段），「总/净」前缀允许；克数必须带 g/克，免得把「蛋白 2 个」抽走。
 const nutritionPattern = /(?:热量|能量)\s*[:：=]?\s*(?<kcalA>\d+(?:\.\d+)?)(?:\s*(?:kcal|千卡|大卡|卡路里))?|(?<kcalB>\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡|卡路里)|(?<![\u4e00-\u9fa5])(?:总|净)?蛋白(?:质)?\s*[:：=]?\s*(?<prot>\d+(?:\.\d+)?)\s*(?:g|克)|(?<![\u4e00-\u9fa5])(?:总|净)?碳水(?:化合物)?\s*[:：=]?\s*(?<carb>\d+(?:\.\d+)?)\s*(?:g|克)|(?<![\u4e00-\u9fa5])(?:总|净)?(?:脂肪|油脂)\s*[:：=]?\s*(?<fat>\d+(?:\.\d+)?)\s*(?:g|克)/gi;
+// 整餐热量区间：「550–650 kcal」「550~650 kcal」「550 到 650 kcal」；带「热量/能量」标签时单位可省（「热量 550–650」）。
+// 必须先于单值匹配并整段抽走，否则上限「650 kcal」会被当成单值、剩下的「550」会被当成克数。
+const energyRangePattern = /(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡|卡路里)|(?:热量|能量)\s*[:：=]?\s*(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)(?:\s*(?:kcal|千卡|大卡|卡路里))?/gi;
+// 单值前后的约数词：「约 600 kcal」「大概600大卡」「~600 kcal」「600 kcal 左右」。带这些的热量是大致估算，不是逐项合计。
+const hedgeBefore = /(?:约|大概|大约|差不多|大致|估计|~|～|≈)\s*(?:有|是)?\s*$/i;
+const hedgeAfter = /^\s*(?:左右|上下)/;
+// → { text, total, estimate }：total 是营养总计（没有热量值为 null）；estimate 是热量的给法 { low, high, hedged }——
+// 区间给上下限并取中位当热量，约数或区间都算 hedged。这样的大致估算没列的配料也算在内，不拿来缩放明细（calibrateNutrition）。
 export function extractNutrition(text) {
   const source = String(text ?? '');
   const total = { kcal: null, prot: null, carb: null, fat: null };
+  const estimate = { low: null, high: null, hedged: false };
+  let rest = source;
+  const range = [...rest.matchAll(energyRangePattern)].find(({ groups }) => Number(groups.low) < Number(groups.high));
+  if (range) {
+    const { low, high } = range.groups;
+    Object.assign(total, { kcal: Math.round((Number(low) + Number(high)) / 2) });
+    Object.assign(estimate, { low: Number(low), high: Number(high), hedged: true });
+    rest = `${rest.slice(0, range.index)} ${rest.slice(range.index + range[0].length)}`;
+  }
   const spans = [];
-  for (const match of source.matchAll(nutritionPattern)) {
+  for (const match of rest.matchAll(nutritionPattern)) {
     const { kcalA, kcalB, prot, carb, fat } = match.groups;
     const key = kcalA != null || kcalB != null ? 'kcal' : prot != null ? 'prot' : carb != null ? 'carb' : 'fat';
-    if (total[key] == null) total[key] = Number(kcalA ?? kcalB ?? prot ?? carb ?? fat);
+    if (total[key] == null) {
+      total[key] = Number(kcalA ?? kcalB ?? prot ?? carb ?? fat);
+      // 只有第一个热量值算数：看它前后有没有约数词。
+      if (key === 'kcal' && (hedgeBefore.test(rest.slice(0, match.index)) || hedgeAfter.test(rest.slice(match.index + match[0].length)))) estimate.hedged = true;
+    }
     spans.push([match.index, match.index + match[0].length]);
   }
-  if (total.kcal == null) return { text: source, total: null };
+  if (total.kcal == null) return { text: source, total: null, estimate: null };
   let body = '';
   let last = 0;
-  for (const [start, end] of spans) { body += `${source.slice(last, start)} `; last = end; }
-  return { text: body + source.slice(last), total };
+  for (const [start, end] of spans) { body += `${rest.slice(last, start)} `; last = end; }
+  return { text: body + rest.slice(last), total, estimate };
 }
 
 // 分隔：句号/逗号/顿号/加号/斜杠/冒号都算；「1/3 份」的斜杠不算；「饮食/早餐：」这类前缀先剥掉。
 const prefix = /^\s*(?:\d{4}-\d{1,2}-\d{1,2}\s*)?(?:\d{1,2}:\d{2}\s*)?(?:饮食|早餐|午餐|晚餐|加餐)?\s*[／/]?\s*(?:饮食|早餐|午餐|晚餐|加餐)?\s*[：:]\s*/;
 const fraction = /(\d)\s*[\/／]\s*(\d)/g;
-const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)/;
+// 「和」夹在两个汉字之间是并列（「炒菜和米饭」），不是名称的一部分；开头的「和牛」「和田枣」不拆。
+const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)|(?<=[\u4e00-\u9fa5])和(?=[\u4e00-\u9fa5])/;
 // 语气词、口头语、时态助词：整段删掉，不参与食物名（「嗯 1/3 份儿包菜」的「嗯」不是食物）。
-const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|还有|另外|再加|加了|剩余|再来|吃了|喝了/g;
+// 约数词、餐次与时段词（「午餐 5 只虾」「中午吃了炒菜和米饭，约 600 kcal」）同理：不是食物，也不带份量。
+const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|还有|另外|再加|加了|剩余|再来|吃了|喝了|约|估计|大致|早饭|午饭|早餐|午餐|晚餐|加餐|夜宵|早上|中午|下午|晚上/g;
 // 修饰词：从名称里去掉；带「一些/少许/少量/若干」又没有数字的，份量记为未知而不是丢掉。
 const modifiers = ['差不多', '大约', '大概', '左右', '一些', '少许', '少量', '若干', '新鲜', '散养', '散牧', '有机', '原味', '无糖', '低脂', '脱脂', '全脂', '纯', '再来', '还有', '另外', '再加', '加了', '剩余'];
 const vagueWords = new Set(['一些', '少许', '少量', '若干']);
@@ -309,11 +333,12 @@ const portionLimit = ({ 份量, 单位 }, grams) => {
   return null;
 };
 
-// 解析一段备注 → { items, unparsed, total, nutritionSource }。
-// items：[{ 名称, 份量, 单位, 重量g, 依据, 原文, 默认份量? }]；unparsed：[{ 名称, 原文, 原因 }]；total：备注里的营养总计（没有热量值为 null），此时 nutritionSource = 'note-total'。
+// 解析一段备注 → { items, unparsed, total, estimate, nutritionSource }。
+// items：[{ 名称, 份量, 单位, 重量g, 依据, 原文, 默认份量? }]；unparsed：[{ 名称, 原文, 原因 }]；total：备注里的营养总计（没有热量值为 null），此时 nutritionSource = 'note-total'，
+// estimate 是热量的给法 { low, high, hedged }（区间 / 约数）。
 // 重量g 只用量词默认表；匹配到常吃食物后用 resolveGrams 按条目的每份重量重算。
 export function parseFoods(text, { lexicon = commonLexicon } = {}) {
-  const { text: stripped, total } = extractNutrition(text);
+  const { text: stripped, total, estimate } = extractNutrition(text);
   const items = [];
   const unparsed = [];
   const body = stripped.replace(prefix, '').replace(fraction, '$1/$2').replace(noise, ' ');
@@ -335,7 +360,7 @@ export function parseFoods(text, { lexicon = commonLexicon } = {}) {
       if (grams.grams == null) unparsed.push({ 名称: name, 原文, 原因: grams.basis });
     }
   }
-  return { items, unparsed, total, nutritionSource: total ? 'note-total' : null };
+  return { items, unparsed, total, estimate, nutritionSource: total ? 'note-total' : null };
 }
 
 // 重量：称重单位直接换算；个数优先套常吃食物的每份重量（一个威化 = 一支 12 g），再查量词默认表。

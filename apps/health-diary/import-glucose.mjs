@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateDirectory } from './cache.mjs';
 import { createRecords, deleteRecords, parseGlucoseFile, records, recordsByIds, updateRecords, uploadAttachment } from './feishu.mjs';
-import { applyFoods, describeFoodPlan, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
+import { applyFoods, describeFoodPlan, energyField, energyKeys, mealEnergyFields, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
 import { eightPointKeys, eightPoints, gmi, glucoseStats, localClock, localDay, mealReactions, midnight, mealTypes, tierShares, windowSamples } from './glucose.mjs';
 
 const hourMs = 3600000;
@@ -142,8 +142,10 @@ export function mealFields(day, reaction, source) {
     '进食时间': iso(reaction.meal.start), '餐前血糖': value(0), '餐后1h': value(1), '餐后2h': value(2), '餐后3h': value(3), '餐后4h': value(4),
     '2h采样时间': reaction.points[2] ? iso(reaction.points[2][0]) : null, '下次进食时间': reaction.next ? iso(reaction.next.start) : null,
     '跨餐时点': reaction.crossed.length ? reaction.crossed.map((hours) => `${hours}h`).join('、') : null, '血糖采样详情': detailText(reaction, source),
-    // 血糖仪 App 事件备注是主人手打的食物明细，原样保留，不自动拆成食物明细（格式不固定，拆必出错）。
+    // 血糖仪 App 事件备注是主人手打的原文：原样保留，由 food-import 解析成食物明细。
     [mealNoteField]: reaction.meal.note?.trim() || null,
+    // 整餐热量：事件表「摄入热量」列 / 备注里的估算写整餐录入（飞书公式优先用它）；没有时留空，热量走明细求和。
+    ...mealEnergyFields(reaction.meal),
   };
 }
 
@@ -208,6 +210,10 @@ export function mergeFields(values, row, context) {
   // appRow：这行是主人照 APP/手记抄的（每日总览看备注，餐次记录看采样详情不是 Excel 导入生成的），--overwrite 也不动。
   const appRow = context.ownerRow || appSource.test(row?.[noteField] ?? '');
   const count = number(values[countField]);
+  // 整餐热量是一组（录入 / 来源 / 区间）。行里已有录入值（主人手填或上次导入）：录入就不动；来源和区间跟着它——
+  // 行里的录入与本次算出的不一样就一起跳过，不给手填的数换来源标签；一样才补空（如 11-26 早餐人工填过 450、来源还空着）。
+  const hasEnergy = !empty(row?.[energyField]);
+  const otherEnergy = hasEnergy && number(row[energyField]) !== number(values[energyField]);
   const decide = (key, value, current) => {
     if (fromMeal.has(key)) return same(current, value) ? '已一致' : null;
     if (key === countField || key === untilField) {
@@ -217,7 +223,8 @@ export function mergeFields(values, row, context) {
     }
     // 餐次/记录类型 是主人对餐次行的归类（实际/纯血糖），豆包原文或备注 是主人手打的原文：已有值就不动。
     if (ownerKeys.has(key) && !empty(current)) return overwrite ? '受保护' : '已有值';
-    if (key === mealNoteField && !empty(current)) return same(current, value) ? '已一致' : overwrite ? '受保护' : '已有值';
+    const typed = (key === mealNoteField && !empty(current)) || (energyKeys.includes(key) && hasEnergy && (key === energyField || otherEnergy || !empty(current)));
+    if (typed) return same(current, value) ? '已一致' : overwrite ? '受保护' : '已有值';
     if (overwrite && !empty(current) && (eightPointKeys.includes(key) || appRow)) return '受保护';
     if (same(current, value)) return '已一致';
     return !overwrite && !empty(current) ? '已有值' : null;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { autoNote, describeFoodPlan, detailRow, mealNoteText, planFoods, planPrices, touchedEntries, withDetailRows } from './food-import.mjs';
+import { autoNote, describeFoodPlan, detailRow, mealEnergyFields, mealNoteText, planFoods, planPrices, touchedEntries, withDetailRows } from './food-import.mjs';
 import { isMass } from './food-parse.mjs';
 import { planMeal } from './import-glucose.mjs';
 
@@ -185,4 +185,41 @@ test('备注有总计且全部匹配时：逐项累加偏差超过 10% 的营养
   // 偏差在 10% 以内不缩放，也不写校准。
   const close = planFoods({ meals: [meal('mClose', '加餐', '16:00', '鸡胸肉100g 118 kcal')], catalog: realCatalog }).plans[0];
   assert.deepEqual([close.total, close.calibration.calibrated, close.calibration.scaled], [{ kcal: 118, prot: null, carb: null, fat: null }, false, []]);
+});
+
+const entry = (kcal, low = null, high = null) => ({ '整餐热量录入（kcal）': kcal, '热量来源': ['豆包估算'], '热量区间下限（kcal）': low, '热量区间上限（kcal）': high });
+
+test('整餐热量字段：事件表摄入热量优先；没有时备注的约数取值、区间取中位并记上下限；事件表有值时备注区间照补；两处都没有为空', () => {
+  const dinner = realMeals[2].note;
+  assert.deepEqual(mealEnergyFields({ note: dinner, energy: 370 }), entry(370));
+  assert.deepEqual(mealEnergyFields({ note: '中午吃了炒菜和米饭，约 600 kcal', energy: null }), entry(600));
+  assert.deepEqual(mealEnergyFields({ note: '晚餐 550–650 kcal', energy: null }), entry(600, 550, 650));
+  assert.deepEqual(mealEnergyFields({ note: '约 600 kcal', energy: 500 }), entry(500));
+  assert.deepEqual(mealEnergyFields({ note: '550–650 kcal', energy: 500 }), entry(500, 550, 650));
+  // 11-26 早餐那种只填了热量、备注为空的事件行；数字字符串也认，0 当作没填。
+  assert.deepEqual(mealEnergyFields({ note: '', energy: '450' }), entry(450));
+  assert.deepEqual([mealEnergyFields({ note: realMeals[0].note, energy: null }), mealEnergyFields({ note: '', energy: 0 }), mealEnergyFields({ note: '', energy: undefined })], [{}, {}, {}]);
+});
+
+test('简述型备注：只写「吃了啥」加大致热量时不建明细、不新建条目、不报错；估算的热量即使全部匹配也不拿去缩放明细', () => {
+  const vague = planFoods({ meals: [meal('mLunch2', '午餐', '12:00', '中午吃了炒菜和米饭，约 600 kcal')], catalog: realCatalog });
+  const [plan] = vague.plans;
+  assert.deepEqual([plan.resolved.map((item) => item.名称), plan.unmatched, plan.unparsed, plan.estimate], [['炒菜', '米饭'], ['炒菜', '米饭'], [], { low: null, high: null, hedged: true }]);
+  const full = withDetailRows(vague, { catalog: realCatalog });
+  assert.deepEqual([full.details, touchedEntries(vague)], [[], []]);
+  assert.deepEqual(full.notes.map((item) => item.fields['豆包原文或备注']), ['血糖仪事件备注（午餐 12:00）：中午吃了炒菜和米饭，约 600 kcal\n未匹配常吃食物（不自动新建，待补条目后重跑）：炒菜、米饭']);
+  assert.match(describeFoodPlan(full, []), /2026-12-03 12:00 午餐：新建 0 条明细\n    炒菜 1 份 ≈ 100 g → 无条目（炒菜）（未匹配）\n    米饭 1 份 ≈ 100 g → 无条目（米饭）（未匹配）\n    备注估算：600 kcal（大致估算，写整餐热量录入，明细不按它缩放）\n    未匹配常吃食物（不自动新建）：炒菜、米饭/);
+  // 点了名的固定食物照常建明细，营养按条目每 100 g × 重量，不为了凑整餐估算缩放（炒菜里的油盐没列，估算的总和不是这几样的和）。
+  const fixed = planFoods({ meals: [meal('mLunch3', '午餐', '12:00', '奥尔良鸡排 杂粮饭，约 600 kcal')], catalog: realCatalog });
+  const [named] = fixed.plans;
+  assert.deepEqual([named.unmatched, named.estimate, named.calibration.calibrated, named.calibration.reason], [[], { low: null, high: null, hedged: true }, false, '备注热量是大致估算，明细不按它缩放']);
+  const rows = withDetailRows(fixed, { catalog: realCatalog }).details.map((item) => item.fields);
+  assert.deepEqual(rows.map((row) => [row.食物, row.份量单位, row['实际重量（g）'], row['热量录入（kcal）'], row['碳水录入（g）']]), [['饱饱博士奥尔良鸡排', '块', 100, 170, 8], ['杂粮饭', '份', 100, 151.5, 29.2]]);
+  assert.ok(rows.every((row) => !/校准/.test(row.备注)));
+  // 什么食物都没写、只有区间：明细为空，餐次备注只有原文一行；区间在计划里带着。
+  const only = planFoods({ meals: [meal('mRange', '晚餐', '18:00', '晚餐 550–650 kcal')], catalog: realCatalog });
+  const planned = withDetailRows(only, { catalog: realCatalog });
+  assert.deepEqual([planned.details, only.plans[0].resolved, planned.notes.map((item) => item.fields['豆包原文或备注'])], [[], [], ['血糖仪事件备注（晚餐 18:00）：晚餐 550–650 kcal']]);
+  assert.deepEqual([only.plans[0].total, only.plans[0].estimate], [{ kcal: 600, prot: null, carb: null, fat: null }, { low: 550, high: 650, hedged: true }]);
+  assert.match(describeFoodPlan(planned, []), /备注估算：600 kcal（区间 550–650）（大致估算，写整餐热量录入，明细不按它缩放）/);
 });

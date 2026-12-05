@@ -1,9 +1,10 @@
 // 餐次备注 → 食物明细 → 价格补全。import-glucose.mjs 写完餐次记录后对带「事件备注」的餐次调用：
 // 解析（food-parse）→ 匹配常吃食物（匹配不到只列名，不自动新建）→ 写明细 → 补北京价格（food-prices）。
-// 备注带营养总计段时合计以总计为准：逐项营养照常算，偏差超过 10% 的营养项按比例缩放，明细备注写「按主人备注总计校准」。
+// 备注带营养总计段时合计以总计为准：逐项营养照常算，偏差超过 10% 的营养项按比例缩放，明细备注写「按主人备注总计校准」；
+// 「约 600 kcal」「550–650 kcal」这类大致估算不缩放（没列的配料也算在里面），只写进餐次记录的整餐热量录入。
 // 幂等：餐次已有手工明细就整餐跳过（不改备注）；只有本管线自动建的明细时按「餐次 + 食物 + 重量」键补缺。
 import { createRecords, records, recordsByIds, updateRecords } from './feishu.mjs';
-import { catalogLexicon, genericUnits, isCount, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
+import { catalogLexicon, extractNutrition, genericUnits, isCount, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
 import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, priceChannel, priceRecordFields, xinfadiQuote } from './food-prices.mjs';
 import { portionCost } from './public/pricing.mjs';
 
@@ -18,6 +19,20 @@ const compact = (row) => Object.fromEntries(Object.entries(row).filter(([, value
 const number = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
 const detailKey = (row) => `${row['食物']}|${row['实际重量（g）']}`;
 const isAuto = (row) => String(row['备注'] ?? '').startsWith(autoNote);
+// 餐次记录里整餐热量的一组字段。热量（kcal） 是飞书公式，只要 整餐热量录入 有数就优先用它，否则按明细求和。
+export const energyField = '整餐热量录入（kcal）';
+export const energyKeys = [energyField, '热量来源', '热量区间下限（kcal）', '热量区间上限（kcal）'];
+
+// 一餐的整餐热量：事件表「摄入热量」列是主人在血糖仪 App 里填的，优先；没有时用备注里的——「约 600 kcal」取 600，
+// 「550–650 kcal」取中位并记上下限。事件表有值时备注的区间照补、单值不用。两处都没有返回空对象，热量走明细求和。
+export function mealEnergyFields({ note, energy }) {
+  const { total, estimate } = extractNutrition(note);
+  // 事件表的 0 当作没填（饮食事件不会是 0 kcal）。
+  const fromEvent = number(energy);
+  const kcal = fromEvent > 0 ? fromEvent : total?.kcal ?? null;
+  if (kcal == null) return {};
+  return { [energyField]: kcal, '热量来源': ['豆包估算'], '热量区间下限（kcal）': estimate?.low ?? null, '热量区间上限（kcal）': estimate?.high ?? null };
+}
 
 // 逐项营养：常吃食物每 100 g × 实际重量；条目缺的字段记 null。
 export function nutritionOf(item, entry) {
@@ -28,27 +43,30 @@ export function nutritionOf(item, entry) {
 }
 
 // 逐项累加 vs 备注总计：每个营养项各自比较，偏差超过 10% 的按比例缩放到总计（纤维没有总计，跟热量同比例）。
-// 有未匹配食物或条目缺热量时不算——它们的营养算不出来，缩放会把这份摊到别的食物上；scale 全为 1，原因写明。
+// 有未匹配食物或条目缺热量时不算——它们的营养算不出来，缩放会把这份摊到别的食物上；备注热量是大致估算（estimate.hedged：
+// 「约 600 kcal」「550–650 kcal」）时也不算——没列的配料也算在里面。两种情况 scale 全为 1，原因写明。
 const tolerance = 0.1;
 const nutrients = ['kcal', 'carb', 'prot', 'fat'];
-export function calibrateNutrition(resolved, total) {
+export function calibrateNutrition(resolved, total, estimate = null) {
   if (!total?.kcal) return null;
   const matched = resolved.filter((entry) => entry.entry);
   const sum = (key) => matched.reduce((acc, entry) => acc + (entry.nutrition?.[key] ?? 0), 0);
   const computed = Object.fromEntries(nutrients.map((key) => [key, sum(key)]));
-  const complete = matched.length && matched.length === resolved.length && computed.kcal > 0;
+  const hedged = Boolean(estimate?.hedged);
+  const complete = !hedged && matched.length && matched.length === resolved.length && computed.kcal > 0;
   const factors = Object.fromEntries(nutrients.map((key) => [key, complete && total[key] > 0 && computed[key] > 0 && Math.abs(computed[key] / total[key] - 1) > tolerance ? total[key] / computed[key] : 1]));
   if (factors.kcal !== 1) factors.fiber = factors.kcal;
   const scaled = nutrients.filter((key) => factors[key] !== 1);
   for (const entry of matched) entry.scale = { kcal: factors.kcal, carb: factors.carb, prot: factors.prot, fat: factors.fat, fiber: factors.fiber ?? 1 };
   return { computed, scaled, factors, calibrated: scaled.length > 0, reason: scaled.length ? '按主人备注总计校准'
+    : hedged ? '备注热量是大致估算，明细不按它缩放'
     : matched.length === resolved.length ? '逐项累加与备注总计偏差在 10% 以内，不缩放' : '有未匹配常吃食物，未按总计校准' };
 }
 
 // 一餐的备注 → 每个食物的匹配结果、克重与营养；匹配不到的只列名（unmatched），由调用方决定，不自动新建。重量算不出来的进未解析。
 // 备注「甜玉米」没写份量但带总计：按常吃食物的一个单位（一段/一个/一杯）估，没有按个计的条目才按一份 100 g。
 export function planMealFoods(meal, { catalog }) {
-  const { items, unparsed, total, nutritionSource } = parseFoods(meal.note, { lexicon: catalogLexicon(catalog) });
+  const { items, unparsed, total, estimate, nutritionSource } = parseFoods(meal.note, { lexicon: catalogLexicon(catalog) });
   const resolved = [];
   for (const item of items) {
     const { row, method, candidates } = matchFood(item.名称, catalog);
@@ -59,8 +77,8 @@ export function planMealFoods(meal, { catalog }) {
     resolved.push({ ...planned, nutrition: row ? nutritionOf(planned, row) : null, scale: null });
   }
   const unmatched = resolved.filter((entry) => !entry.entry).map((entry) => entry.名称);
-  const calibration = calibrateNutrition(resolved, total);
-  return { meal, resolved, unparsed, unmatched, total, nutritionSource, calibration };
+  const calibration = calibrateNutrition(resolved, total, estimate);
+  return { meal, resolved, unparsed, unmatched, total, estimate, nutritionSource, calibration };
 }
 
 // 明细行：食物与营养都取匹配到的常吃食物（每 100 g × 实际重量，备注有总计且校准过的按缩放系数）；成本按最近购入价 × 重量 / 包装净重，没价留空。
@@ -194,7 +212,12 @@ export function describeFoodPlan(food, prices) {
     for (const item of plan.resolved) {
       lines.push(`    ${foodText(item)} → ${item.entry ? item.entry['食物名称'] : `无条目（${item.名称}）`}（${item.method ?? '未匹配'}${item.candidates.length ? `，歧义：${item.candidates.join('、')}` : ''}）`);
     }
-    if (plan.total) lines.push(`    备注总计：${totalText(plan.total)}（以此为准；${plan.calibration?.reason ?? '未校准'}${plan.calibration?.calibrated ? `，缩放 ${plan.calibration.scaled.join('/')}` : ''}）`);
+    if (plan.total) {
+      const { low, high, hedged } = plan.estimate;
+      lines.push(hedged
+        ? `    备注估算：${totalText(plan.total)}${low != null ? `（区间 ${low}–${high}）` : ''}（大致估算，写整餐热量录入，明细不按它缩放）`
+        : `    备注总计：${totalText(plan.total)}（以此为准；${plan.calibration?.reason ?? '未校准'}${plan.calibration?.calibrated ? `，缩放 ${plan.calibration.scaled.join('/')}` : ''}）`);
+    }
     if (plan.unmatched.length) lines.push(`    未匹配常吃食物（不自动新建）：${plan.unmatched.join('、')}`);
     if (plan.unparsed.length) lines.push(`    未解析：${plan.unparsed.map((item) => `${item.原文 || item.名称}（${item.原因}）`).join('、')}`);
   }
