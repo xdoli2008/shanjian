@@ -11,6 +11,8 @@
 // 类别推断后缀优先、再子串：鸡蛋酱按「酱」归调味/酱料，不按「鸡」归肉；粉蒸肉按「肉」归肉类，不按「粉」归主食。咖啡/可乐/茶/魔芋制品归饮品（低卡），不再落通用。
 // 再补坚果/油脂/豆制品/汤羹四类；菜名先剥掉烹饪方式前缀（鱼香/宫保/红烧…）再判类别——鱼香茄子是蔬菜不是水产，麻婆豆腐是豆制品不是蔬菜；
 // 调味粉（胡椒/辣椒/蒜…粉）与抽/精（生抽/鸡精）归调味/酱料；白水类能量 0，奶茶/奶昔/拿铁归饮品但按 120 kcal/100 ml；豆浆归豆制品（按一杯 200 ml）。
+// 2026-12-09 起每个候选词带原文位置（span）：目录别名把「热美式咖啡」切成「热美式」+「咖啡」这类同一段文字被解析两次的情况，
+// 由 food-import 在匹配到同一种食物后按位置相接合并；位置分开、都带份量的（「鸡蛋酱 30g 鸡蛋酱 20g」）是两次进食，照旧两条。
 
 export const massUnits = { 克: 1, g: 1, 公斤: 1000, 千克: 1000, kg: 1000, 斤: 500, 两: 50, 毫升: 1, ml: 1, 升: 1000, l: 1000 };
 // 「份」是份量不是固定克数；其余非质量单位都按个数换算。
@@ -257,7 +259,7 @@ export function extractNutrition(text) {
 const prefix = /^\s*(?:\d{4}-\d{1,2}-\d{1,2}\s*)?(?:\d{1,2}:\d{2}\s*)?(?:饮食|早餐|午餐|晚餐|加餐)?\s*[／/]?\s*(?:饮食|早餐|午餐|晚餐|加餐)?\s*[：:]\s*/;
 const fraction = /(\d)\s*[\/／]\s*(\d)/g;
 // 「和」夹在两个汉字之间是并列（「炒菜和米饭」），不是名称的一部分；开头的「和牛」「和田枣」不拆。
-const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)|(?<=[\u4e00-\u9fa5])和(?=[\u4e00-\u9fa5])/;
+const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)|(?<=[\u4e00-\u9fa5])和(?=[\u4e00-\u9fa5])/g;
 // 语气词、口头语、时态助词：整段删掉，不参与食物名（「嗯 1/3 份儿包菜」的「嗯」不是食物）。
 // 约数词、餐次与时段词（「午餐 5 只虾」「中午吃了炒菜和米饭，约 600 kcal」「今天吃了鲷鱼烧」）同理：不是食物，也不带份量。
 const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|最后|还有|另外|再加|加了|剩余|再来|吃了|喝了|吃点|吃些|喝点|喝些|约|估计|大致|早饭|午饭|早餐|午餐|晚餐|加餐|夜宵|早上|中午|下午|晚上|上午|凌晨|傍晚|今天|昨天|明天|后天|前天|刚才|现在/g;
@@ -347,48 +349,63 @@ export function catalogLexicon(rows) {
 function splitRun(text, lexicon) {
   // 「吃个苹果」「吃了个苹果」「喝了杯豆浆」「来碗汤」：开头的动词（语气词已剥掉「吃了」时会只剩量词）和跟班的无数字量词不是名称；
   // 「个」总是剥，其余量词后面至少剩两个字才剥，免得「碗面」「盒饭」被削成一个字。
-  const run = text.replace(/\s+/g, '').replace(/^(?:吃|喝|来)(?:了|过)?/, '').replace(/^个(?=.)/, '').replace(/^(?:杯|碗|份|块|片|根|颗|粒|串|把|袋|盒|瓶|支|条|勺|碟|包(?!菜))(?=..)/, '');
+  // 空格不进词但占位置（at 记每个字在传入文本里的下标）：返回的词带起止位置，连写切出的词首尾相接（热美式|咖啡），空格分开的不相接。
+  const chars = [];
+  const at = [];
+  for (let index = 0; index < text.length; index += 1) if (!/\s/.test(text[index])) { chars.push(text[index]); at.push(index); }
+  let run = chars.join('');
+  const strip = (pattern) => { const next = run.replace(pattern, ''); at.splice(0, run.length - next.length); run = next; };
+  strip(/^(?:吃|喝|来)(?:了|过)?/);
+  strip(/^个(?=.)/);
+  strip(/^(?:杯|碗|份|块|片|根|颗|粒|串|把|袋|盒|瓶|支|条|勺|碟|包(?!菜))(?=..)/);
+  const word = (value, start, end) => ({ text: value, start: at[start], end: at[end - 1] + 1 });
   // 纯标点、只剩修饰词、没有文字的碎片不是名称。
   if (!run || !/[\u4e00-\u9fa5A-Za-z0-9]/.test(run) || !cleanName(run).name) return [];
-  if (lexicon.words.has(run.toLowerCase())) return [run];
+  if (lexicon.words.has(run.toLowerCase())) return [word(run, 0, run.length)];
   const pieces = [];
   for (let start = 0; start < run.length;) {
     let length = Math.min(lexicon.max, run.length - start);
     while (length >= 2 && !lexicon.words.has(run.slice(start, start + length).toLowerCase())) length -= 1;
-    if (length >= 2) { pieces.push({ text: run.slice(start, start + length), known: true }); start += length; }
-    else { pieces.push({ text: run[start], known: false }); start += 1; }
+    if (length >= 2) { pieces.push({ text: run.slice(start, start + length), known: true, start, end: start + length }); start += length; }
+    else { pieces.push({ text: run[start], known: false, start, end: start + 1 }); start += 1; }
   }
-  if (pieces.filter((piece) => piece.known).length < 2) return [run];
+  if (pieces.filter((piece) => piece.known).length < 2) return [word(run, 0, run.length)];
   const words = [];
   let pending = '';
+  let from = 0;
   for (const piece of pieces) {
     if (!piece.known) {
-      if (words.length && suffixChars.has(piece.text)) words[words.length - 1] += piece.text;
-      else pending += piece.text;
+      if (words.length && suffixChars.has(piece.text)) { words[words.length - 1].text += piece.text; words[words.length - 1].end = piece.end; }
+      else { if (!pending) from = piece.start; pending += piece.text; }
       continue;
     }
     const previous = words[words.length - 1];
-    if (previous != null && (glueWords.has(piece.text) || pending === '味')) { words[words.length - 1] = previous + pending + piece.text; pending = ''; continue; }
-    words.push(pending + piece.text);
+    if (previous && (glueWords.has(piece.text) || pending === '味')) { previous.text += pending + piece.text; previous.end = piece.end; pending = ''; continue; }
+    words.push({ text: pending + piece.text, start: pending ? from : piece.start, end: piece.end });
     pending = '';
   }
-  if (pending) { if (!words.length) return [run]; words[words.length - 1] += pending; }
-  return words;
+  if (pending) { if (!words.length) return [word(run, 0, run.length)]; words[words.length - 1].text += pending; words[words.length - 1].end = pieces[pieces.length - 1].end; }
+  return words.map(({ text: value, start, end }) => word(value, start, end));
 }
 
+// 段落切成名称与份量交替的 token，各带在段落里的起止位置；名称的位置来自 splitRun（trim 掉的前导空格要加回去）。
 function scan(segment, lexicon) {
   const tokens = [];
+  const pushRun = (raw, from) => {
+    const lead = raw.length - raw.trimStart().length;
+    for (const word of splitRun(raw.trim(), lexicon)) tokens.push({ kind: 'text', value: word.text, start: from + lead + word.start, end: from + lead + word.end });
+  };
   let last = 0;
   for (const match of segment.matchAll(quantity)) {
     const [raw, number, unit] = match;
     const start = match.index;
     const end = start + raw.length;
     if (!unit && !atBoundary(segment, start, end, number)) continue;
-    for (const text of splitRun(segment.slice(last, start).trim(), lexicon)) tokens.push({ kind: 'text', value: text });
+    pushRun(segment.slice(last, start), last);
     tokens.push({ kind: 'qty', value: chineseNumber(number), unit: unit ? normalizeUnit(unit) : null, number, raw: raw.trim() });
     last = end;
   }
-  for (const text of splitRun(segment.slice(last).trim(), lexicon)) tokens.push({ kind: 'text', value: text });
+  pushRun(segment.slice(last), last);
   return tokens;
 }
 
@@ -406,21 +423,23 @@ function bind(tokens) {
   let pendingText = null;
   let pendingQty = null;
   let justEmitted = false;
-  const emit = (name, qty, order) => items.push({ 名称: name, 份量: qty?.value ?? null, 单位: qty?.unit ?? null, order, 原文: (qty ? (order === 'name-first' ? `${name}${qty.raw}` : `${qty.raw} ${name}`) : name).trim() });
+  // 条目带上名称 token 的起止位置（span），上层据此判同一段文字是不是被解析了两次。
+  const spanOf = (token) => [token.start, token.end];
+  const emit = (name, qty, order, span = null) => items.push({ 名称: name, 份量: qty?.value ?? null, 单位: qty?.unit ?? null, order, 原文: (qty ? (order === 'name-first' ? `${name}${qty.raw}` : `${qty.raw} ${name}`) : name).trim(), span });
   for (const [index, token] of tokens.entries()) {
     if (token.kind === 'text') {
       justEmitted = false;
-      if (pendingQty) { emit(token.value, pendingQty, 'qty-first'); pendingQty = null; }
-      else { if (pendingText) emit(pendingText, null, null); pendingText = token.value; }
+      if (pendingQty) { emit(token.value, pendingQty, 'qty-first', spanOf(token)); pendingQty = null; }
+      else { if (pendingText) emit(pendingText.value, null, null, spanOf(pendingText)); pendingText = token; }
       continue;
     }
     if (pendingText) {
       const next = tokens[index + 1];
-      if (next?.kind === 'text' && !isMass(token.unit) && affinity(next.value, token.unit) > affinity(pendingText, token.unit)) {
-        emit(pendingText, null, null);
-        emit(next.value, token, 'qty-first');
+      if (next?.kind === 'text' && !isMass(token.unit) && affinity(next.value, token.unit) > affinity(pendingText.value, token.unit)) {
+        emit(pendingText.value, null, null, spanOf(pendingText));
+        emit(next.value, token, 'qty-first', spanOf(next));
         tokens[index + 1] = { kind: 'skip' };
-      } else emit(pendingText, token, 'name-first');
+      } else emit(pendingText.value, token, 'name-first', spanOf(pendingText));
       pendingText = null;
       justEmitted = true;
       continue;
@@ -435,7 +454,7 @@ function bind(tokens) {
     else if (pendingQty && isMass(pendingQty.unit) && isMass(token.unit)) pendingQty = { ...token, value: pendingQty.value * massUnits[pendingQty.unit] + token.value * massUnits[token.unit], unit: 'g', raw: `${pendingQty.raw}${token.raw}` };
     else pendingQty = token;
   }
-  if (pendingText) emit(pendingText, null, null);
+  if (pendingText) emit(pendingText.value, null, null, spanOf(pendingText));
   // 只有份量没有名称（「再来 2 个」）：名称留空，交由上层记进未解析。
   if (pendingQty) emit('', pendingQty, 'qty-first');
   return items;
@@ -454,7 +473,9 @@ const portionLimit = ({ 份量, 单位 }, grams) => {
 };
 
 // 解析一段备注 → { items, unparsed, total, estimate, nutritionSource }。
-// items：[{ 名称, 份量, 单位, 重量g, 依据, 原文, 默认份量? }]；unparsed：[{ 名称, 原文, 原因 }]（份量含糊、只有份量没有名字、超出合理范围）；
+// items：[{ 名称, 份量, 单位, 重量g, 依据, 原文, 默认份量?, span }]；unparsed：[{ 名称, 原文, 原因 }]（份量含糊、只有份量没有名字、超出合理范围）；
+// span：名称在正文里的起止位置 [start, end)（正文 = 去掉营养段、前缀、语气词之后的文本，同一餐里所有条目同一个坐标系）；连写切出的词首尾相接，
+// 空格/标点分开的不相接——food-import 据此分辨「同一段文字被解析了两次」和「真的写了两次」。
 // total：备注里抽到的营养值（什么都没抽到为 null），有热量值时 nutritionSource = 'note-total'（数值在前的单项没有热量值不算总计）；
 // estimate 是热量的给法 { low, high, hedged }（区间 / 约数）。
 // 重量g 只用量词默认表；匹配到常吃食物后用 resolveGrams 按条目的每份重量重算。
@@ -463,15 +484,22 @@ export function parseFoods(text, { lexicon = commonLexicon } = {}) {
   const items = [];
   const unparsed = [];
   const body = stripped.replace(prefix, '').replace(fraction, '$1/$2').replace(noise, ' ');
-  for (const segment of body.split(separators)) {
-    if (!segment.trim()) continue;
-    for (const item of bind(scan(segment.trim(), lexicon))) {
+  // 段落连同它在正文里的起点：条目的 span 落到正文的坐标系。
+  const segments = [];
+  let cursor = 0;
+  for (const match of body.matchAll(separators)) { segments.push([body.slice(cursor, match.index), cursor]); cursor = match.index + match[0].length; }
+  segments.push([body.slice(cursor), cursor]);
+  for (const [piece, base] of segments) {
+    const segment = piece.trim();
+    if (!segment) continue;
+    const offset = base + piece.length - piece.trimStart().length;
+    for (const item of bind(scan(segment, lexicon))) {
       const { name, vague } = cleanName(item.名称);
-      const { 原文, order, 份量 } = item;
+      const { 原文, order, 份量, span } = item;
       if (!name) { unparsed.push({ 名称: '', 原文, 原因: '只有份量没有食物名' }); continue; }
       // 只写名字没写份量（主人不再逐项称重，这是常态）：按一份估算，匹配到常吃食物后 planMealFoods 按条目的每份重量重算；带「一些/少许」的进未解析。
       const defaultPortion = 份量 == null && !vague;
-      const entry = { 名称: name, 份量: defaultPortion ? 1 : 份量, 单位: defaultPortion ? '份' : item.单位 ?? (份量 == null ? null : order === 'qty-first' ? '个' : 'g'), 原文 };
+      const entry = { 名称: name, 份量: defaultPortion ? 1 : 份量, 单位: defaultPortion ? '份' : item.单位 ?? (份量 == null ? null : order === 'qty-first' ? '个' : 'g'), 原文, span: span ? [span[0] + offset, span[1] + offset] : null };
       if (defaultPortion) entry.默认份量 = true;
       if (entry.份量 == null) { unparsed.push({ 名称: name, 原文, 原因: '份量含糊（少量/一些）' }); continue; }
       const grams = resolveGrams(entry, null);

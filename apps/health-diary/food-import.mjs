@@ -8,6 +8,8 @@
 // 补条目后重跑就地校正——铁律：任何食物候选都不丢。旧行为保留为严格模式（withDetailRows 不传 fallback），只建匹配到的行。
 // 重跑时上次按兜底建的行（同餐次、同原名、自动建且没挂常吃食物）就地 update：补了条目的改成条目的营养、成本、估算方式与备注，
 // 仍是兜底但估算变了的（类别默认值改了）也改这一行；不另建第二行，字段没变就不写（幂等）。
+// 2026-12-09 起同一餐里同一种食物只保留一条：目录别名把「热美式咖啡 210g」切成「热美式」+「咖啡210g」这类同一段文字被解析两次的按原文位置合并，
+// 丢掉的进未解析、不进待补条目；位置分开、都带份量的（「鸡蛋酱 30g 鸡蛋酱 20g」）是两次进食，照旧两条。
 import { createRecords, records, recordsByIds, updateRecords } from './feishu.mjs';
 import { catalogLexicon, categoryFallback, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, normalizeName, parseFoods, resolveGrams } from './food-parse.mjs';
 import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, priceChannel, priceRecordFields, xinfadiQuote } from './food-prices.mjs';
@@ -82,7 +84,8 @@ export function calibrateNutrition(resolved, total, estimate = null) {
 }
 
 // 一餐的备注 → 每个食物的匹配结果、克重与营养。兜底链：精确名 > 别名/包含（matchFood）> 未命中按类别默认值（item.fallback），
-// 任何候选都不丢；匹配不到的仍列在 unmatched 里，行由调用方决定建不建（withDetailRows 的 fallback 模式建）。重量算不出来的进未解析。
+// 任何候选都不丢（同一餐里重复提到同一种食物的除外，见 dedupeFoods）；匹配不到的仍列在 unmatched 里，行由调用方决定建不建（withDetailRows 的 fallback 模式建）。
+// 重量算不出来的进未解析。
 // 备注「甜玉米」「纳豆」没写份量：按常吃食物的一个单位（一段/一盒/条目的一份）估，没有按个计的条目才按一份 100 g。
 export function planMealFoods(meal, { catalog }) {
   // 营养词本身（蛋白/脂肪/碳水/纤维/热量/kcal…）不是食物：匹配阶段直接丢弃，不进匹配、不列未匹配，也不拿它挡校准。
@@ -98,9 +101,43 @@ export function planMealFoods(meal, { catalog }) {
     const planned = { ...portion, grams: grams.grams, basis, 依据: basis, entry: row, method, candidates };
     resolved.push({ ...planned, fallback: row ? null : categoryFallback({ ...item, 重量g: grams.grams }), nutrition: row ? nutritionOf(planned, row) : null, scale: null });
   }
-  const unmatched = resolved.filter((entry) => !entry.entry).map((entry) => entry.名称);
-  const calibration = calibrateNutrition(resolved, total, estimate);
-  return { meal, resolved, unparsed: unknown, unmatched, total, estimate, nutritionSource, calibration };
+  const { kept, dropped } = dedupeFoods(resolved);
+  const unmatched = kept.filter((entry) => !entry.entry).map((entry) => entry.名称);
+  const calibration = calibrateNutrition(kept, total, estimate);
+  return { meal, resolved: kept, unparsed: [...unknown, ...dropped], unmatched, total, estimate, nutritionSource, calibration };
+}
+
+// 同一餐里同一种食物只保留一条（2026-12-09 验收：12-03 加餐「热美式咖啡 210g」被目录词表切成「热美式」+「咖啡210g」，两条都匹配到美式咖啡，
+// 多出一条按默认份量 100 g 的）。分辨「同一段文字被解析了两次」和「真的写了两次」靠候选词的原文位置（span，见 food-parse）：
+// 首尾相接的（热美式|咖啡）是同一段文字切出来的两个候选，合并——留带显式份量的那条，都带或都不带的留先出现的；
+// 位置分开、都带份量的是两次进食（「鸡蛋酱 30g 鸡蛋酱 20g」「两个鸡蛋 鸡蛋100g」），两条都留；
+// 位置分开但没写份量的那条约是重复提到，不另计：默认份量是估算，重复提到不叠加估算——同组有带份量的以它为准（「咖啡210g 咖啡」），
+// 都没写份量的只留先出现的那条（「米饭 米饭 米饭」）。
+// 分组按匹配到的常吃食物（没匹配到的按原名，normalizeName 后）：热美式/咖啡 只有匹配之后才是同一种食物。
+// 丢掉的记进未解析（原因写明），不进待补条目。返回 { kept, dropped }。
+const foodKey = (entry) => normalizeName(entry.entry?.['食物名称'] ?? entry.名称);
+// 首尾相接也算重叠：连写切出的词，前一个的终点就是后一个的起点。
+const overlaps = (left, right) => Boolean(left.span && right.span && left.span[0] <= right.span[1] && right.span[0] <= left.span[1]);
+export function dedupeFoods(resolved) {
+  const kept = [];
+  const dropped = [];
+  const drop = (entry, 原因) => dropped.push({ 名称: entry.名称, 原文: entry.原文, 原因 });
+  for (const entry of resolved) {
+    const at = kept.findIndex((other) => foodKey(other) === foodKey(entry) && overlaps(other, entry));
+    const first = kept[at];
+    if (!first) { kept.push(entry); continue; }
+    if (first.默认份量 && !entry.默认份量) { drop(first, `与相邻片段「${entry.原文}」重叠，已合并`); kept[at] = entry; }
+    else drop(entry, `与相邻片段「${first.原文}」重叠，已合并`);
+  }
+  const groups = new Map();
+  for (const entry of kept) groups.set(foodKey(entry), [...(groups.get(foodKey(entry)) ?? []), entry]);
+  const shadowed = [];
+  for (const group of groups.values()) {
+    const anchor = group.find((entry) => !entry.默认份量) ?? group[0];
+    for (const entry of group) if (entry !== anchor && entry.默认份量) shadowed.push([entry, anchor]);
+  }
+  for (const [entry, anchor] of shadowed) drop(entry, `与「${anchor.原文}」是同一种食物，未写份量，不另计`);
+  return { kept: kept.filter((entry) => !shadowed.some(([other]) => other === entry)), dropped };
 }
 
 // 明细行：食物与营养都取匹配到的常吃食物（每 100 g × 实际重量，备注有总计且校准过的按缩放系数）；成本按最近购入价 × 重量 / 包装净重，没价留空。

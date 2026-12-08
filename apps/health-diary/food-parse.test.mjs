@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryDefaults, categoryFallback, categoryOf, extractNutrition, gramsFor, inferCategory, isNutritionWord, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
+import { catalogLexicon, categoryDefaults, categoryFallback, categoryOf, extractNutrition, gramsFor, inferCategory, isNutritionWord, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
 
 const brief = ({ 名称, 份量, 单位, 重量g }) => [名称, 份量, 单位, 重量g];
 // 没有区间、不是约数的热量：estimate 的固定形状。
@@ -447,4 +447,19 @@ test('三处旧口径按新规则改（12-08 裁定）：橄榄油归油脂（10
   assert.equal(inferCategory('豆奶'), '乳制品');
   // 拿铁与奶茶/奶昔同口径：300 ml = 360 kcal，「一杯拿铁」也按 300 ml。
   assert.deepEqual([parseFoods('拿铁 300ml').items[0].重量g, categoryFallback(parseFoods('拿铁 300ml').items[0]).nutrition.kcal, parseFoods('一杯拿铁').items[0].重量g, categoryFallback(parseFoods('一杯拿铁').items[0]).nutrition.kcal], [300, 360, 300, 360]);
+});
+
+test('候选词带原文位置（span，12-09）：连写切出的词首尾相接（热美式|咖啡），空格/标点分开的不相接；位置是去掉营养段、前缀、语气词后的正文坐标系', () => {
+  const lexicon = catalogLexicon([{ 食物名称: '美式咖啡', 别名: '热美式、冰美式、黑咖啡、美式' }]);
+  const spans = (note, options) => parseFoods(note, options).items.map(({ 名称, 原文, span }) => [名称, 原文, span]);
+  // 12-03 加餐：目录里的别名「热美式」把「热美式咖啡210g」切成两个词，前一个的终点就是后一个的起点（3 = 3）——同一段文字被解析了两次。
+  assert.deepEqual(spans('热美式咖啡210g', { lexicon }), [['美式', '热美式', [0, 3]], ['咖啡', '咖啡210g', [3, 5]]]);
+  assert.deepEqual(spans('热美式咖啡 210g', { lexicon }), [['美式', '热美式', [0, 3]], ['咖啡', '咖啡210g', [3, 5]]]);
+  // 空格、逗号分开的两个「鸡蛋」不相接（2 ≠ 5、2 ≠ 3）：是写了两遍，不是一段文字读了两遍。
+  assert.deepEqual(spans('两个鸡蛋 鸡蛋100g'), [['鸡蛋', '两个 鸡蛋', [2, 4]], ['鸡蛋', '鸡蛋100g', [5, 7]]]);
+  assert.deepEqual(spans('鸡蛋，鸡蛋'), [['鸡蛋', '鸡蛋', [0, 2]], ['鸡蛋', '鸡蛋', [3, 5]]]);
+  // 前缀与语气词抽走后位置随之左移（「吃了个苹果」的苹果从 2 起）；只有份量没有名字的不成项。
+  assert.deepEqual(spans('吃了个苹果，来碗汤'), [['苹果', '苹果', [2, 4]], ['碗汤', '碗汤', [6, 8]]]);
+  assert.deepEqual(spans('2026-12-03 09:25 早餐：洋葱55g大蒜8g 370 kcal'), [['洋葱', '洋葱55g', [0, 2]], ['大蒜', '大蒜8g', [5, 7]]]);
+  assert.equal(parseFoods('再来 2 个').items.length, 0);
 });

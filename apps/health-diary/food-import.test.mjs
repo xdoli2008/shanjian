@@ -435,3 +435,44 @@ test('兜底行的估算变了（类别默认值改了，如咖啡从通用改�
   const again = withDetailRows(planFoods({ meals: [coffee], catalog: realCatalog, details: [after] }), { catalog: realCatalog, fallback: true });
   assert.deepEqual([again.details, again.updates], [[], []]);
 });
+
+test('同一餐里同一种食物只保留一条（12-09 验收）：连写切出的重叠候选按原文位置合并、未写份量的重复提到不另计；位置分开、都带份量的两次进食照旧两条', () => {
+  // 12-03 加餐「热美式咖啡 210g」：目录里「美式咖啡」带别名「热美式」，词表把一段文字切成「热美式」+「咖啡210g」，两条都匹配到美式咖啡，曾多算一条默认份量的。
+  const americano = { record_id: 'recCoffee', 食物名称: '美式咖啡', 别名: '热美式、冰美式、黑咖啡、美式', 每份单位: 'g', '每份重量（g）': 1, '每100g能量（kcal）': 1, '每100g碳水（g）': 0 };
+  const stocked = [...realCatalog, americano];
+  const planned = planFoods({ meals: [
+    meal('mOver', '加餐', '10:20', '热美式咖啡210g'), meal('mAlone', '加餐', '10:20', '热美式'), meal('mTwice', '午餐', '12:00', '两个鸡蛋 鸡蛋100g'),
+    meal('mRice', '晚餐', '18:00', '米饭 米饭 米饭'), meal('mShadow', '加餐', '15:00', '咖啡210g 咖啡'), meal('mSauce', '早餐', '07:30', '鸡蛋酱 30g 鸡蛋酱 20g'),
+  ], catalog: stocked });
+  const byId = Object.fromEntries(planned.plans.map((plan) => [plan.meal.id, plan]));
+  const brief = (plan) => plan.resolved.map((item) => [item.名称, item.份量, item.单位, item.grams, item.entry?.食物名称 ?? null]);
+  // 1. 「热美式」[0,3) 与「咖啡」[3,5) 首尾相接：同一段文字切出来的两个候选，合并成带份量的那条——恰好 1 项 210 g；丢掉的进未解析，不进待补条目。
+  assert.deepEqual(brief(byId.mOver), [['咖啡', 210, 'g', 210, '美式咖啡']]);
+  assert.deepEqual([byId.mOver.unparsed, byId.mOver.unmatched], [[{ 名称: '美式', 原文: '热美式', 原因: '与相邻片段「咖啡210g」重叠，已合并' }], []]);
+  // 2. 单独的「热美式」不因为去重被干掉：1 项，默认份量 100 g。
+  assert.deepEqual(brief(byId.mAlone), [['美式', 1, '份', 100, '美式咖啡']]);
+  assert.deepEqual([byId.mAlone.unparsed, byId.mAlone.unmatched], [[], []]);
+  // 3. 「两个鸡蛋 鸡蛋100g」是两个独立片段（[2,4) 与 [5,7) 不相接）、都带份量：两次进食，2 项都留。
+  assert.deepEqual(brief(byId.mTwice), [['鸡蛋', 2, '个', 110.8, '鸡蛋'], ['鸡蛋', 100, 'g', 100, '鸡蛋']]);
+  assert.deepEqual([byId.mTwice.unparsed, byId.mTwice.unmatched], [[], []]);
+  // 4. 「米饭 米饭 米饭」三段不相接、都没写份量：默认份量是估算，重复提到不叠加——只留第一条；待补条目只列一次。
+  const repeated = { 名称: '米饭', 原文: '米饭', 原因: '与「米饭」是同一种食物，未写份量，不另计' };
+  assert.deepEqual(brief(byId.mRice), [['米饭', 1, '份', 100, null]]);
+  assert.deepEqual([byId.mRice.unparsed, byId.mRice.unmatched, pendingEntries({ plans: [byId.mRice] })], [[repeated, repeated], ['米饭'], [{ 名称: '米饭', category: '主食' }]]);
+  // 5. 「咖啡210g 咖啡」位置分开，但第二条没写份量、同组已有带份量的：不另计，1 项 210 g。
+  assert.deepEqual(brief(byId.mShadow), [['咖啡', 210, 'g', 210, '美式咖啡']]);
+  assert.deepEqual(byId.mShadow.unparsed, [{ 名称: '咖啡', 原文: '咖啡', 原因: '与「咖啡210g」是同一种食物，未写份量，不另计' }]);
+  // 6. 「鸡蛋酱 30g 鸡蛋酱 20g」位置分开、都带份量：两次进食照旧两条（上一条测试里两条兜底行各自就地更新也照旧）。
+  assert.deepEqual(brief(byId.mSauce), [['鸡蛋酱', 30, 'g', 30, null], ['鸡蛋酱', 20, 'g', 20, null]]);
+  assert.deepEqual(byId.mSauce.unparsed, []);
+  // 建明细与餐次备注：合并的那餐只有 1 条明细（挂条目、按条目营养），未解析一行写明合并了哪段；丢掉的不进「待补条目」。
+  const full = withDetailRows(planned, { catalog: stocked, fallback: true });
+  assert.deepEqual(full.details.filter((item) => item.meal.id === 'mOver').map((item) => [item.fields.食物, item.fields['实际重量（g）'], item.fields['热量录入（kcal）'], item.fields.常吃食物, item.fields.备注]),
+    [['美式咖啡', 210, 2.1, [{ id: 'recCoffee' }], `${autoNote}（加餐 2026-12-03 10:20）；原文「咖啡210g」→ 美式咖啡，称重`]]);
+  assert.deepEqual(full.notes.filter((item) => ['mOver', 'mRice', 'mShadow'].includes(item.meal.id)).map((item) => item.fields['豆包原文或备注']), [
+    '血糖仪事件备注（加餐 10:20）：热美式咖啡210g\n未解析（份量未知或量词无法换算）：热美式（与相邻片段「咖啡210g」重叠，已合并）',
+    '血糖仪事件备注（晚餐 18:00）：米饭 米饭 米饭\n未解析（份量未知或量词无法换算）：米饭（与「米饭」是同一种食物，未写份量，不另计）、米饭（与「米饭」是同一种食物，未写份量，不另计）\n待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：米饭',
+    '血糖仪事件备注（加餐 15:00）：咖啡210g 咖啡\n未解析（份量未知或量词无法换算）：咖啡（与「咖啡210g」是同一种食物，未写份量，不另计）',
+  ]);
+  assert.deepEqual(pendingEntries(full).map((item) => item.名称), ['米饭', '鸡蛋酱']);
+});
