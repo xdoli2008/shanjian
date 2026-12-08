@@ -271,9 +271,9 @@ test('封闭集合白名单 + 开放集合兜底（解析层）：营养词/量�
   assert.deepEqual([sugar.items.map(brief), sugar.total], [[['咖啡', 1, '份', 100], ['白糖', 5, 'g', 5]], { kcal: null, prot: null, carb: null, fat: null, sugar: 10 }]);
 });
 
-test('类别默认值：十类每 100 g 营养与惯例份量成表；按关键字推断类别，推断不了的落通用；兜底份量只写名字按惯例、写了份量按量词', () => {
-  // 2026-12-09 起补了饮品、调味/酱料两类（咖啡/可乐/魔芋制品不再落通用；酱/汁/膏/油/醋/盐归调味/酱料）。
-  assert.deepEqual(Object.keys(categoryDefaults), ['肉类', '水产', '主食', '蔬菜', '水果', '乳制品', '零食', '饮品', '调味/酱料', '通用']);
+test('类别默认值：十四类每 100 g 营养与惯例份量成表；按关键字推断类别，推断不了的落通用；兜底份量只写名字按惯例、写了份量按量词', () => {
+  // 2026-12-09 起补了饮品、调味/酱料两类（咖啡/可乐/魔芋制品不再落通用；酱/汁/膏/油/醋/盐归调味/酱料）；12-08 再补坚果/油脂/豆制品/汤羹。
+  assert.deepEqual(Object.keys(categoryDefaults), ['肉类', '水产', '主食', '蔬菜', '水果', '乳制品', '零食', '饮品', '调味/酱料', '坚果', '油脂', '豆制品', '汤羹', '通用']);
   for (const { per100, portion } of Object.values(categoryDefaults)) {
     assert.ok(per100.energy > 0 && per100.protein >= 0 && per100.fat >= 0 && per100.carbs >= 0 && per100.fiber >= 0 && portion.grams > 0, JSON.stringify(per100));
     // 能量与三大营养素大致自洽：4×(蛋白+碳水) + 9×脂肪 ≈ 能量（±25%）。
@@ -289,7 +289,9 @@ test('类别默认值：十类每 100 g 营养与惯例份量成表；按关键�
   infer(['炒青菜', '包菜', '小番茄', '樱桃番茄', '圣女果', '杏鲍菇', '青椒', '黄瓜', '鹰嘴豆', '罗马生菜'], '蔬菜');
   infer(['米饭', '徐福烩饭', '鸡蛋灌饼', '水饺', '汤圆', '奶黄包', '芝士面包', '香蕉饼', '玉米'], '主食');
   infer(['小蓝莓', '香蕉', '西瓜', '牛油果', '榴莲', '菠萝', '百香果'], '水果');
-  infer(['牛奶', '羊奶', '酸奶', '奶酪', '豆浆', '椰奶'], '乳制品');
+  infer(['牛奶', '羊奶', '酸奶', '奶酪', '椰奶'], '乳制品');
+  // 豆浆 12-08 起归豆制品（不是乳制品）。
+  infer(['豆浆'], '豆制品');
   infer(['奇亚籽布丁', '饼干', '薯片', '蛋糕', '鸡蛋卷', '牛轧糖', '冰激凌', '坚果', '威化'], '零食');
   infer(['提拉米苏'], '通用');
   // 咖啡/可乐/茶/魔芋制品 2026-12-09 起归饮品（低卡），不再落通用。
@@ -333,8 +335,8 @@ test('类别推断后缀优先：鸡蛋酱/果酱按「酱」归调味/酱料（
   assert.equal(inferCategory('可乐'), '饮品');
   assert.equal(inferCategory('魔芋丝'), '饮品');
   // 同类：以「油/醋/盐/汁」结尾的归调味/酱料；饮品先于调味——橙汁/柠檬茶/杨枝甘露/魔芋制品是饮品不是酱汁。
-  // 「油」只认结尾：橄榄油/蚝油是调味，油条不是（落通用）；「骨」单字也算肉类（大骨/骨汤）。
-  const table = { 酱油: '调味/酱料', 橄榄油: '调味/酱料', 苹果醋: '调味/酱料', 鸡汁: '调味/酱料', 蚝油: '调味/酱料', 味精: '调味/酱料', 油条: '通用', 热美式咖啡: '饮品', 茶: '饮品', 橙汁: '饮品', 柠檬茶: '饮品', 杨枝甘露: '饮品', 卫龙魔芋丝: '饮品', 大骨: '肉类' };
+  // 「油」只认结尾：蚝油/酱油是调味，橄榄油是油脂（油就是油），油条不是（落通用）；「骨」单字也算肉类（大骨/骨汤）。
+  const table = { 酱油: '调味/酱料', 橄榄油: '油脂', 苹果醋: '调味/酱料', 鸡汁: '调味/酱料', 蚝油: '调味/酱料', 味精: '调味/酱料', 油条: '通用', 热美式咖啡: '饮品', 茶: '饮品', 橙汁: '饮品', 柠檬茶: '饮品', 杨枝甘露: '饮品', 卫龙魔芋丝: '饮品', 大骨: '肉类' };
   for (const [name, category] of Object.entries(table)) assert.equal(inferCategory(name), category, name);
   // 后缀判不出才扫子串：鱼香肉丝（「丝」不是任何一类的结尾）仍按「肉」归肉类；圣女果以「果」结尾但有「(?<!圣女)」的排除，落回蔬菜；判不出落通用。
   assert.equal(inferCategory('鱼香肉丝'), '肉类');
@@ -359,4 +361,90 @@ test('饮品/调味默认值：每 100 g 与惯例份量成表；写了克数/�
   assert.deepEqual([cup.名称, cup.份量, cup.单位, cup.重量g, categoryFallback(cup).category, categoryFallback(cup).nutrition.kcal], ['美式咖啡', 1, '杯', 250, '饮品', 50]);
   // 调味/酱料只写名字按 15 g（22.5 kcal）。
   assert.deepEqual(pick(parseFoods('酱油').items[0]), { category: '调味/酱料', 份量: 15, 单位: 'g', grams: 15, defaultPortion: true, nutrition: { kcal: 22.5, carb: 1.5, fiber: 0.15, prot: 0.6, fat: 1.5 } });
+});
+
+test('坚果/油脂/豆制品/汤羹四类：每 100 g 与惯例份量成表；腰果/奶油/麻婆豆腐/番茄蛋汤按新类估，不再落水果/调味/蔬菜/肉类', () => {
+  assert.deepEqual([categoryDefaults.坚果.per100, categoryDefaults.坚果.portion], [{ energy: 600, protein: 20, fat: 50, carbs: 20, fiber: 8 }, { 份量: 20, 单位: 'g', grams: 20 }]);
+  assert.deepEqual([categoryDefaults.油脂.per100, categoryDefaults.油脂.portion], [{ energy: 900, protein: 0, fat: 100, carbs: 0, fiber: 0 }, { 份量: 10, 单位: 'g', grams: 10 }]);
+  assert.deepEqual([categoryDefaults.豆制品.per100, categoryDefaults.豆制品.portion], [{ energy: 90, protein: 8, fat: 5, carbs: 3, fiber: 1 }, { 份量: 100, 单位: 'g', grams: 100 }]);
+  assert.deepEqual([categoryDefaults.汤羹.per100, categoryDefaults.汤羹.portion], [{ energy: 50, protein: 2, fat: 2, carbs: 5, fiber: 0.5 }, { 份量: 300, 单位: 'ml', grams: 300 }]);
+  const pick = (item) => { const { category, 份量, 单位, grams, defaultPortion, nutrition } = categoryFallback(item); return { category, 份量, 单位, grams, defaultPortion, nutrition }; };
+  // 腰果以「果」结尾但是坚果（坚果行排在水果前）；奶油以「油」结尾但是油脂（油脂行排在调味前）；麻婆豆腐剥掉「麻婆」后按「豆腐」归豆制品（原来按「豆」落蔬菜 60 kcal）。
+  assert.deepEqual(pick(parseFoods('腰果 20g').items[0]), { category: '坚果', 份量: 20, 单位: 'g', grams: 20, defaultPortion: false, nutrition: { kcal: 120, carb: 4, fiber: 1.6, prot: 4, fat: 10 } });
+  assert.deepEqual(pick(parseFoods('奶油 10g').items[0]), { category: '油脂', 份量: 10, 单位: 'g', grams: 10, defaultPortion: false, nutrition: { kcal: 90, carb: 0, fiber: 0, prot: 0, fat: 10 } });
+  assert.deepEqual(pick(parseFoods('麻婆豆腐 200g').items[0]), { category: '豆制品', 份量: 200, 单位: 'g', grams: 200, defaultPortion: false, nutrition: { kcal: 180, carb: 6, fiber: 2, prot: 16, fat: 10 } });
+  // 「一碗番茄蛋汤」：碗按汤羹类的 300 g（不是通用 250 g，也不是按「蛋」落肉类）→ 150 kcal；只写名字按 300 ml。
+  assert.deepEqual(pick(parseFoods('一碗番茄蛋汤').items[0]), { category: '汤羹', 份量: 1, 单位: '碗', grams: 300, defaultPortion: false, nutrition: { kcal: 150, carb: 15, fiber: 1.5, prot: 6, fat: 6 } });
+  assert.deepEqual(pick(parseFoods('腰果').items[0]), { category: '坚果', 份量: 20, 单位: 'g', grams: 20, defaultPortion: true, nutrition: { kcal: 120, carb: 4, fiber: 1.6, prot: 4, fat: 10 } });
+  assert.equal(gramsFor('碗', { category: '汤羹', food: '番茄蛋汤' }).grams, 300);
+  // 关键词：坚果/油脂/豆制品各归其类；汤/羹/煲/炖只认结尾（煲仔饭/汤面照旧归主食）。「坚果」这个词本身留在零食行；酱油/蚝油是酱不是油。
+  const table = {
+    核桃: '坚果', 开心果: '坚果', 花生: '坚果', 杏仁: '坚果', 瓜子: '坚果', 南瓜子: '坚果', 榛子: '坚果', 松子: '坚果', 巴旦木: '坚果', 夏威夷果: '坚果', 碧根果: '坚果', 坚果: '零食', 花生酱: '调味/酱料',
+    黄油: '油脂', 猪油: '油脂', 植物油: '油脂', 花生油: '油脂', 橄榄油: '油脂', 菜籽油: '油脂', 芝麻油: '油脂', 香油: '油脂', 酱油: '调味/酱料', 蚝油: '调味/酱料', 芝麻酱: '调味/酱料',
+    豆干: '豆制品', 豆皮: '豆制品', 腐竹: '豆制品', 豆花: '豆制品', 臭豆腐: '豆制品', 豆浆: '豆制品', 纳豆: '蔬菜', 鹰嘴豆: '蔬菜', 四季豆: '蔬菜',
+    番茄蛋汤: '汤羹', 银耳羹: '汤羹', 排骨煲: '汤羹', 紫菜汤: '汤羹', 煲仔饭: '主食', 汤面: '主食', 奶油蘑菇汤: '汤羹',
+  };
+  for (const [name, category] of Object.entries(table)) assert.equal(inferCategory(name), category, name);
+});
+
+test('「粉」的歧义：胡椒/辣椒/蒜/五香/孜然/咖喱/姜/花椒/肉桂/鸡精 + 粉 归调味/酱料，米粉/面粉/土豆粉/红薯粉/玉米粉/河粉/粉丝照旧归主食', () => {
+  const table = {
+    胡椒粉: '调味/酱料', 辣椒粉: '调味/酱料', 蒜粉: '调味/酱料', 五香粉: '调味/酱料', 孜然粉: '调味/酱料', 咖喱粉: '调味/酱料', 姜粉: '调味/酱料', 花椒粉: '调味/酱料', 肉桂粉: '调味/酱料', 鸡精粉: '调味/酱料',
+    米粉: '主食', 面粉: '主食', 土豆粉: '主食', 红薯粉: '主食', 玉米粉: '主食', 河粉: '主食', 粉丝: '主食', 藕粉: '主食', 生可可粉: '主食',
+  };
+  for (const [name, category] of Object.entries(table)) assert.equal(inferCategory(name), category, name);
+  // 「胡椒粉 2g」原来按「粉」落主食；现在是调味/酱料 3 kcal。
+  const [item] = parseFoods('胡椒粉 2g').items;
+  assert.deepEqual([item.名称, item.重量g, categoryFallback(item).category, categoryFallback(item).nutrition], ['胡椒粉', 2, '调味/酱料', { kcal: 3, carb: 0.2, fiber: 0.02, prot: 0.08, fat: 0.2 }]);
+});
+
+test('抽/精归调味/酱料：生抽/老抽/鸡精/味精/蚝油/豆瓣酱；鸡精不因为含「鸡」落肉类，带鸡的菜名照旧是肉类', () => {
+  for (const name of ['生抽', '老抽', '鸡精', '味精', '蚝油', '豆瓣酱']) assert.equal(inferCategory(name), '调味/酱料', name);
+  // 「鸡精 3g」原来按「鸡」落肉类；现在是调味/酱料 4.5 kcal。
+  const [item] = parseFoods('鸡精 3g').items;
+  assert.deepEqual([item.名称, item.重量g, categoryFallback(item).category, categoryFallback(item).nutrition], ['鸡精', 3, '调味/酱料', { kcal: 4.5, carb: 0.3, fiber: 0.03, prot: 0.12, fat: 0.3 }]);
+  assert.equal(inferCategory('鸡腿'), '肉类');
+  assert.equal(inferCategory('奥尔良鸡排'), '肉类');
+});
+
+test('菜名前缀不影响分类：鱼香茄子按「茄子」归蔬菜（不按「鱼」归水产）、麻婆豆腐按「豆腐」归豆制品；剥掉后不足两个字或剥空的用原词判', () => {
+  const table = {
+    鱼香茄子: '蔬菜', 宫保鸡丁: '肉类', 干煸四季豆: '蔬菜', 蒜蓉生菜: '蔬菜', 凉拌黄瓜: '蔬菜', 小炒黄牛肉: '肉类', 黑椒牛柳: '肉类', 照烧鸡腿饭: '主食', 孜然羊肉: '肉类', 咖喱牛肉饭: '主食',
+    // 剥掉只剩一个字或剥空的用原词：红烧肉/水煮鱼/糖醋鱼/香辣蟹/咖喱粉/孜然粉/咖喱/孜然。
+    红烧肉: '肉类', 水煮鱼: '水产', 糖醋鱼: '水产', 香辣蟹: '水产', 咖喱粉: '调味/酱料', 孜然粉: '调味/酱料', 咖喱: '通用', 孜然: '通用',
+  };
+  for (const [name, category] of Object.entries(table)) assert.equal(inferCategory(name), category, name);
+  // 「鱼香茄子 150g」→ 蔬菜 45 kcal（原来按「鱼」落水产）。
+  const [item] = parseFoods('鱼香茄子 150g').items;
+  assert.deepEqual([item.名称, item.重量g, categoryFallback(item).category, categoryFallback(item).nutrition.kcal], ['鱼香茄子', 150, '蔬菜', 45]);
+});
+
+test('白水类能量 0（复用饮品类别）；奶茶/奶昔/拿铁归饮品但按 120 kcal/100 ml，一杯 300 ml ≈ 360 kcal；苏打水/椰子水/柠檬水照旧按饮品默认值', () => {
+  const pick = (item) => { const { category, 份量, 单位, grams, per100, nutrition } = categoryFallback(item); return { category, 份量, 单位, grams, per100, nutrition }; };
+  const water = { energy: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 };
+  assert.deepEqual(pick(parseFoods('白水 300ml').items[0]), { category: '饮品', 份量: 300, 单位: 'ml', grams: 300, per100: water, nutrition: { kcal: 0, carb: 0, fiber: 0, prot: 0, fat: 0 } });
+  // 纯净水经 normalizeName 去掉「纯」后是「净水」；只写名字按饮品的 300 ml。
+  for (const name of ['白水', '纯净水', '矿泉水', '冰水', '温水']) assert.equal(categoryFallback(parseFoods(name).items[0]).nutrition.kcal, 0, name);
+  // 一杯奶茶：量词表的饮品「杯」250 g 是咖啡/茶的口径，奶茶/奶昔/拿铁按 300 ml；类别仍是饮品（以「茶」结尾）。
+  const milkTea = { energy: 120, protein: 2.0, fat: 3.0, carbs: 22.0, fiber: 0 };
+  assert.deepEqual(pick(parseFoods('一杯奶茶').items[0]), { category: '饮品', 份量: 1, 单位: '杯', grams: 300, per100: milkTea, nutrition: { kcal: 360, carb: 66, fiber: 0, prot: 6, fat: 9 } });
+  assert.equal(inferCategory('奶昔'), '饮品');
+  assert.equal(categoryFallback(parseFoods('奶昔').items[0]).nutrition.kcal, 360);
+  assert.deepEqual([parseFoods('奶茶 500ml').items[0].重量g, categoryFallback(parseFoods('奶茶 500ml').items[0]).nutrition.kcal], [500, 600]);
+  // 苏打水/椰子水/柠檬水不在覆盖里，照旧按饮品默认值 20 kcal/100 ml（拿铁的 120 见下一条测试）。
+  for (const name of ['苏打水', '椰子水', '柠檬水']) assert.equal(categoryFallback(parseFoods(name).items[0]).nutrition.kcal, 60, name);
+});
+
+test('三处旧口径按新规则改（12-08 裁定）：橄榄油归油脂（10 g = 90 kcal）、豆浆归豆制品（默认一杯 200 ml，200 ml = 180 kcal）、拿铁按 120 kcal/100 ml（300 ml = 360 kcal）', () => {
+  const pick = (item) => { const { category, 份量, 单位, grams, defaultPortion, nutrition } = categoryFallback(item); return { category, 份量, 单位, grams, defaultPortion, nutrition }; };
+  assert.deepEqual(pick(parseFoods('橄榄油 10g').items[0]), { category: '油脂', 份量: 10, 单位: 'g', grams: 10, defaultPortion: false, nutrition: { kcal: 90, carb: 0, fiber: 0, prot: 0, fat: 10 } });
+  // 只写名字「橄榄油」按油脂惯例 10 g = 90 kcal；酱油/蚝油是酱不是油，照旧调味/酱料。
+  assert.deepEqual(pick(parseFoods('橄榄油').items[0]), { category: '油脂', 份量: 10, 单位: 'g', grams: 10, defaultPortion: true, nutrition: { kcal: 90, carb: 0, fiber: 0, prot: 0, fat: 10 } });
+  assert.deepEqual([inferCategory('酱油'), inferCategory('蚝油')], ['调味/酱料', '调味/酱料']);
+  assert.deepEqual(pick(parseFoods('豆浆 200ml').items[0]), { category: '豆制品', 份量: 200, 单位: 'ml', grams: 200, defaultPortion: false, nutrition: { kcal: 180, carb: 6, fiber: 2, prot: 16, fat: 10 } });
+  // 只写名字「豆浆」按一杯 200 ml（不是豆制品的 100 g）；豆奶照旧是乳制品。
+  assert.deepEqual(pick(parseFoods('豆浆').items[0]), { category: '豆制品', 份量: 200, 单位: 'ml', grams: 200, defaultPortion: true, nutrition: { kcal: 180, carb: 6, fiber: 2, prot: 16, fat: 10 } });
+  assert.equal(inferCategory('豆奶'), '乳制品');
+  // 拿铁与奶茶/奶昔同口径：300 ml = 360 kcal，「一杯拿铁」也按 300 ml。
+  assert.deepEqual([parseFoods('拿铁 300ml').items[0].重量g, categoryFallback(parseFoods('拿铁 300ml').items[0]).nutrition.kcal, parseFoods('一杯拿铁').items[0].重量g, categoryFallback(parseFoods('一杯拿铁').items[0]).nutrition.kcal], [300, 360, 300, 360]);
 });

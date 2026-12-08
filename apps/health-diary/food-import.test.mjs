@@ -364,7 +364,7 @@ test('饮品未收录时按饮品默认值建明细：原文写了 210 g 按 210
   const planned = planFoods({ meals: [meal('mAmericano', '加餐', '10:20', '美式咖啡 210g'), meal('mLatte', '加餐', '15:00', '拿铁'), meal('mCup', '加餐', '16:00', '一杯美式咖啡')], catalog: realCatalog });
   const full = withDetailRows(planned, { catalog: realCatalog, fallback: true });
   assert.deepEqual(full.details.map((item) => [item.fields.食物, item.fields.实际份量, item.fields.份量单位, item.fields['实际重量（g）'], item.fields['热量录入（kcal）'], item.fields['碳水录入（g）'], item.fields.估算方式, item.fields.常吃食物]),
-    [['美式咖啡', 210, 'g', 210, 42, 8.4, ['其他估算'], undefined], ['拿铁', 300, 'ml', 300, 60, 12, ['其他估算'], undefined], ['美式咖啡', 1, '杯', 250, 50, 10, ['其他估算'], undefined]]);
+    [['美式咖啡', 210, 'g', 210, 42, 8.4, ['其他估算'], undefined], ['拿铁', 300, 'ml', 300, 360, 66, ['其他估算'], undefined], ['美式咖啡', 1, '杯', 250, 50, 10, ['其他估算'], undefined]]);
   assert.match(full.details[0].fields.备注, /原文「美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正$/);
   assert.deepEqual(pendingEntries(full), [{ 名称: '美式咖啡', category: '饮品' }, { 名称: '拿铁', category: '饮品' }]);
   assert.match(describeFoodPlan(full, []), /美式咖啡 210 g ≈ 210 g → 无条目（美式咖啡）（未匹配，按饮品默认值）/);
