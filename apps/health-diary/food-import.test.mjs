@@ -52,14 +52,17 @@ test('食物计划：有手工明细的餐次整餐跳过；没明细的按解�
   assert.equal(byId.recWafer.resolved[0].entry.record_id, 'recWafer');
   assert.equal(byId.recBun.resolved[0].entry.record_id, 'recBun');
   assert.equal(byId.recBun.resolved[0].grams, 48);
-  assert.deepEqual(byId.recPartial.unparsed.map((item) => [item.名称, item.原因]), [['咸乳酪餐包', '缺份量']]);
+  // 只写名字的「咸乳酪餐包」不再进未解析：按条目每份估成一个（48 g），依据写明是默认估算。
+  assert.deepEqual(byId.recPartial.unparsed, []);
+  assert.deepEqual([byId.recPartial.resolved[1].名称, byId.recPartial.resolved[1].份量, byId.recPartial.resolved[1].单位, byId.recPartial.resolved[1].grams, byId.recPartial.resolved[1].basis], ['咸乳酪餐包', 1, '个', 48, '份量按默认值估算，主人未写克数：常吃食物每个 48 g']);
   assert.deepEqual(byId.recDone.autoKeys, new Set(['糖友厨房乳清蛋白威化（清新柠檬味）|12']));
   const full = withDetailRows(food, { catalog });
-  assert.deepEqual(full.details.map((item) => [item.meal.id, item.fields.食物, item.fields['实际重量（g）']]), [['recChoc', '森昀100%黑巧克力', 5], ['recWafer', '糖友厨房乳清蛋白威化（清新柠檬味）', 12], ['recBun', '糖学友咸乳酪夹心餐包', 48], ['recPartial', '糖友厨房乳清蛋白威化（清新柠檬味）', 12]]);
+  assert.deepEqual(full.details.map((item) => [item.meal.id, item.fields.食物, item.fields['实际重量（g）']]), [['recChoc', '森昀100%黑巧克力', 5], ['recWafer', '糖友厨房乳清蛋白威化（清新柠檬味）', 12], ['recBun', '糖学友咸乳酪夹心餐包', 48], ['recPartial', '糖友厨房乳清蛋白威化（清新柠檬味）', 12], ['recPartial', '糖学友咸乳酪夹心餐包', 48]]);
+  assert.match(full.details.at(-1).fields.备注, /原文「咸乳酪餐包」→ 糖学友咸乳酪夹心餐包，份量按默认值估算，主人未写克数：常吃食物每个 48 g$/);
   // 备注只补没写过的餐次；已有原文的只追加未解析/未匹配行；手工明细的餐次不动。
   assert.deepEqual(full.notes.map((item) => [item.meal.id, item.fields['豆包原文或备注']]), [
     ['recCoffee', '热美式咖啡 210g\n未匹配常吃食物（不自动新建，待补条目后重跑）：美式咖啡'],
-    ['recPartial', '血糖仪事件备注（加餐 16:00）：1 支威化 + 咸乳酪餐包\n未解析（份量未知或量词无法换算）：咸乳酪餐包（缺份量）'],
+    ['recPartial', '血糖仪事件备注（加餐 16:00）：1 支威化 + 咸乳酪餐包'],
   ]);
 });
 
@@ -222,4 +225,74 @@ test('简述型备注：只写「吃了啥」加大致热量时不建明细、�
   assert.deepEqual([planned.details, only.plans[0].resolved, planned.notes.map((item) => item.fields['豆包原文或备注'])], [[], [], ['血糖仪事件备注（晚餐 18:00）：晚餐 550–650 kcal']]);
   assert.deepEqual([only.plans[0].total, only.plans[0].estimate], [{ kcal: 600, prot: null, carb: null, fat: null }, { low: 550, high: 650, hedged: true }]);
   assert.match(describeFoodPlan(planned, []), /备注估算：600 kcal（区间 550–650）（大致估算，写整餐热量录入，明细不按它缩放）/);
+});
+
+test('回归（12-05 晚餐、12-06 午餐的脏数据）：备注里的营养短语不再变成「乳清蛋白威化」明细；营养词候选在匹配阶段丢弃，不列未匹配也不挡校准', () => {
+  const kcal = meal('mKcal', '晚餐', '18:30', '咖喱鸡腿  418kcal,47.6g蛋白,7.9g脂肪,37.7g碳水,5.85g膳食纤维');
+  const white = meal('mWhite', '早餐', '07:30', '鸡蛋 2 个 蛋白 2 个 370 kcal');
+  const loose = meal('mLoose', '午餐', '12:00', '洋葱 55g 47.6g蛋白');
+  const food = planFoods({ meals: [kcal, white, loose], catalog });
+  const full = withDetailRows(food, { catalog });
+  const [curry, egg, onion] = food.plans;
+  const five = { kcal: 418, prot: 47.6, carb: 37.7, fat: 7.9, fiber: 5.85 };
+  assert.deepEqual([curry.resolved.map((item) => item.名称), curry.unmatched, curry.unparsed, curry.total, curry.nutritionSource], [['咖喱鸡腿'], ['咖喱鸡腿'], [], five, 'note-total']);
+  // 「蛋白 2 个」是蛋清，但「蛋白」本身不进匹配：不命中威化、不列未匹配，也不挡校准（鸡蛋按备注总计 370 kcal 缩放）。
+  assert.deepEqual(egg.resolved.map((item) => [item.名称, item.entry?.食物名称]), [['鸡蛋', '鸡蛋']]);
+  assert.deepEqual([egg.unmatched, egg.calibration.calibrated, egg.calibration.scaled], [[], true, ['kcal']]);
+  // 没有热量值的单项：不算总计，不缩放，预览里写「备注营养单项」而不是「以此为准」。
+  assert.deepEqual([onion.resolved.map((item) => [item.名称, item.entry?.食物名称]), onion.unmatched, onion.total, onion.nutritionSource, onion.calibration], [[['洋葱', '洋葱']], [], { kcal: null, prot: 47.6, carb: null, fat: null }, null, null]);
+  assert.deepEqual(full.details.map((item) => [item.meal.id, item.fields.食物, item.fields['实际重量（g）'], item.fields['热量录入（kcal）']]), [['mWhite', '鸡蛋', 110.8, 370], ['mLoose', '洋葱', 55, 22]]);
+  assert.match(full.details[0].fields.备注, /；按主人备注总计校准$/);
+  assert.deepEqual(full.notes.map((item) => item.fields['豆包原文或备注']), [
+    `血糖仪事件备注（晚餐 18:30）：${kcal.note}\n未匹配常吃食物（不自动新建，待补条目后重跑）：咖喱鸡腿`,
+    `血糖仪事件备注（早餐 07:30）：${white.note}`,
+    `血糖仪事件备注（午餐 12:00）：${loose.note}`,
+  ]);
+  const text = describeFoodPlan(full, []);
+  assert.match(text, /备注总计：418 kcal \/ 蛋白 47.6 g \/ 碳水 37.7 g \/ 脂肪 7.9 g \/ 纤维 5.85 g（以此为准；有未匹配常吃食物，未按总计校准）/);
+  assert.match(text, /备注营养单项：蛋白 47.6 g（没有热量值，不作为总计）/);
+  assert.doesNotMatch(text, /威化|无条目（蛋白）/);
+});
+
+// 12-06 主人补齐的条目形状：纳豆按盒、全脂牛奶别名含「牛奶」、徐福烩饭按份、番茄并入西红柿（每个 130 g）、新疆烤包子按个、卫龙魔芋丝散装。
+const stocked = [
+  { record_id: 'recTomato130', 食物名称: '西红柿', 别名: '番茄', 每份单位: '个', '每份重量（g）': 130, '每100g能量（kcal）': 20, '每100g碳水（g）': 4 },
+  { record_id: 'recNatto', 食物名称: '纳豆', 别名: null, 每份单位: '盒', '每份重量（g）': 50, '每100g能量（kcal）': 200, '每100g蛋白质（g）': 16, '每100g脂肪（g）': 10, '每100g碳水（g）': 10 },
+  { record_id: 'recMilk', 食物名称: '全脂牛奶（通用）', 别名: '牛奶', 每份单位: 'ml', '每份重量（g）': 1, '每100g能量（kcal）': 65, '每100g脂肪（g）': 3.6, '每100g碳水（g）': 5 },
+  { record_id: 'recRice2', 食物名称: '徐福烩饭', 别名: null, 每份单位: '份', '每份重量（g）': 350, '每100g能量（kcal）': 130, '每100g蛋白质（g）': 5, '每100g脂肪（g）': 3, '每100g碳水（g）': 22 },
+  { record_id: 'recBun2', 食物名称: '新疆烤包子', 别名: null, 每份单位: '个', '每份重量（g）': 100, '每100g能量（kcal）': 250 },
+  { record_id: 'recKonjac', 食物名称: '卫龙魔芋丝', 别名: null, 每份单位: 'g', '每份重量（g）': 1, '每100g能量（kcal）': 50 },
+  { record_id: 'recCabbage', 食物名称: '包菜', 别名: '卷心菜、圆白菜', 每份单位: 'g', '每份重量（g）': 1, '每100g能量（kcal）': 24 },
+  catalog[2],
+];
+
+test('12-06 真实备注走完整计划（主人已补齐条目）：只写名字的按条目每份估并在明细备注注明、重量上限看单个、「总」不泄漏、裸食物名配事件表热量', () => {
+  const food = planFoods({ meals: [
+    meal('mTomato', '午餐', '12:00', '4 个番茄 4 个小蓝莓 100g 的手撕包菜 一个新疆烤包子'),
+    meal('mRice', '晚餐', '18:30', '徐福烩饭\n总热量：475 kcal总蛋白质：40.6 g总脂肪：19.6 g总碳水：27.9 g'),
+    meal('mNatto', '早餐', '07:30', '三颗小番茄，纳豆，200ml 牛奶 半根香蕉'),
+    meal('mKonjac', '晚餐', '19:00', '卫龙魔芋丝'),
+  ], catalog: stocked });
+  const full = withDetailRows(food, { catalog: stocked });
+  const [tomato, rice, natto, konjac] = food.plans;
+  const rows = (id) => full.details.filter((item) => item.meal.id === id).map((item) => item.fields);
+  // 4 项全部保留：番茄按「西红柿 每个 130 g」= 520 g 不被拦；小蓝莓库里没有，只列名。
+  assert.deepEqual(tomato.resolved.map((item) => [item.名称, item.entry?.食物名称, item.份量, item.单位, item.grams]), [['番茄', '西红柿', 4, '个', 520], ['小蓝莓', undefined, 4, '个', 6.8], ['手撕包菜', '包菜', 100, 'g', 100], ['新疆烤包子', '新疆烤包子', 1, '个', 100]]);
+  assert.deepEqual([tomato.unmatched, tomato.unparsed], [['小蓝莓'], []]);
+  // 食物 1 项，不得出现「总」；营养四项齐；条目按份计（350 g）时一份就是条目的一份。
+  assert.deepEqual(rice.resolved.map((item) => [item.名称, item.份量, item.单位, item.grams]), [['徐福烩饭', 1, '份', 350]]);
+  assert.deepEqual([rice.unmatched, rice.unparsed, rice.total, rice.nutritionSource], [[], [], { kcal: 475, prot: 40.6, carb: 27.9, fat: 19.6 }, 'note-total']);
+  assert.doesNotMatch(describeFoodPlan(full, []), /无条目（总）|\n\s+总 /);
+  // 4 项全部保留：纳豆按「每盒 50 g」估，明细备注写明是默认估算；牛奶走别名、毫升当克。
+  assert.deepEqual(natto.resolved.map((item) => [item.名称, item.entry?.食物名称, item.份量, item.单位, item.grams]), [['小番茄', undefined, 3, '颗', 45], ['纳豆', '纳豆', 1, '盒', 50], ['牛奶', '全脂牛奶（通用）', 200, 'ml', 200], ['香蕉', undefined, 0.5, '根', 50]]);
+  assert.deepEqual([natto.unmatched, natto.unparsed], [['小番茄', '香蕉'], []]);
+  // 裸食物名 + 事件表热量 13.9：1 条食物，散装条目按一份 100 g 估；整餐热量录入来自事件表。
+  assert.deepEqual(konjac.resolved.map((item) => [item.名称, item.entry?.食物名称, item.grams, item.basis]), [['卫龙魔芋丝', '卫龙魔芋丝', 100, '份量按默认值估算，主人未写克数：默认每份 100 g：通用兜底：一份按 100 g']]);
+  assert.deepEqual(mealEnergyFields({ note: '卫龙魔芋丝', energy: 13.9 }), entry(13.9));
+  assert.deepEqual(rows('mTomato').map((row) => [row.食物, row.实际份量, row.份量单位, row['实际重量（g）']]), [['西红柿', 4, '个', 520], ['包菜', 100, 'g', 100], ['新疆烤包子', 1, '个', 100]]);
+  const nattoRow = rows('mNatto').find((row) => row.食物 === '纳豆');
+  assert.deepEqual([nattoRow.实际份量, nattoRow.份量单位, nattoRow['实际重量（g）'], nattoRow['热量录入（kcal）']], [1, '盒', 50, 100]);
+  assert.match(nattoRow.备注, /原文「纳豆」→ 纳豆，份量按默认值估算，主人未写克数：常吃食物每盒 50 g$/);
+  assert.deepEqual(rows('mKonjac').map((row) => [row.食物, row['实际重量（g）'], row['热量录入（kcal）']]), [['卫龙魔芋丝', 100, 50]]);
+  assert.match(describeFoodPlan(full, []), /番茄 4 个 ≈ 520 g → 西红柿（精确）/);
 });

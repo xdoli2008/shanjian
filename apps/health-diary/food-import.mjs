@@ -3,8 +3,9 @@
 // 备注带营养总计段时合计以总计为准：逐项营养照常算，偏差超过 10% 的营养项按比例缩放，明细备注写「按主人备注总计校准」；
 // 「约 600 kcal」「550–650 kcal」这类大致估算不缩放（没列的配料也算在里面），只写进餐次记录的整餐热量录入。
 // 幂等：餐次已有手工明细就整餐跳过（不改备注）；只有本管线自动建的明细时按「餐次 + 食物 + 重量」键补缺。
+// 只写名字没写份量的（主人不再逐项称重）：按常吃食物的一个单位估（一段/一盒/一份），明细备注写明是默认估算。
 import { createRecords, records, recordsByIds, updateRecords } from './feishu.mjs';
-import { catalogLexicon, extractNutrition, genericUnits, isCount, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
+import { catalogLexicon, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
 import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, priceChannel, priceRecordFields, xinfadiQuote } from './food-prices.mjs';
 import { portionCost } from './public/pricing.mjs';
 
@@ -64,21 +65,24 @@ export function calibrateNutrition(resolved, total, estimate = null) {
 }
 
 // 一餐的备注 → 每个食物的匹配结果、克重与营养；匹配不到的只列名（unmatched），由调用方决定，不自动新建。重量算不出来的进未解析。
-// 备注「甜玉米」没写份量但带总计：按常吃食物的一个单位（一段/一个/一杯）估，没有按个计的条目才按一份 100 g。
+// 备注「甜玉米」「纳豆」没写份量：按常吃食物的一个单位（一段/一盒/条目的一份）估，没有按个计的条目才按一份 100 g。
 export function planMealFoods(meal, { catalog }) {
+  // 营养词本身（蛋白/脂肪/碳水/纤维/热量/kcal…）不是食物：匹配阶段直接丢弃，不进匹配、不列未匹配，也不拿它挡校准。
   const { items, unparsed, total, estimate, nutritionSource } = parseFoods(meal.note, { lexicon: catalogLexicon(catalog) });
+  const foods = items.filter((item) => !isNutritionWord(item.名称));
+  const unknown = unparsed.filter((item) => !isNutritionWord(item.名称));
   const resolved = [];
-  for (const item of items) {
+  for (const item of foods) {
     const { row, method, candidates } = matchFood(item.名称, catalog);
     const portion = item.默认份量 && row && isCount(row['每份单位']) && number(row['每份重量（g）']) > 0 ? { ...item, 份量: 1, 单位: row['每份单位'] } : item;
     const grams = resolveGrams(portion, row);
-    const basis = item.默认份量 ? `缺份量（备注有总计）：${grams.basis}` : grams.basis;
+    const basis = item.默认份量 ? `份量按默认值估算，主人未写克数：${grams.basis}` : grams.basis;
     const planned = { ...portion, grams: grams.grams, basis, 依据: basis, entry: row, method, candidates };
     resolved.push({ ...planned, nutrition: row ? nutritionOf(planned, row) : null, scale: null });
   }
   const unmatched = resolved.filter((entry) => !entry.entry).map((entry) => entry.名称);
   const calibration = calibrateNutrition(resolved, total, estimate);
-  return { meal, resolved, unparsed, unmatched, total, estimate, nutritionSource, calibration };
+  return { meal, resolved, unparsed: unknown, unmatched, total, estimate, nutritionSource, calibration };
 }
 
 // 明细行：食物与营养都取匹配到的常吃食物（每 100 g × 实际重量，备注有总计且校准过的按缩放系数）；成本按最近购入价 × 重量 / 包装净重，没价留空。
@@ -203,7 +207,7 @@ export async function applyFoods({ meals }, { price = true, fetchImpl, log = () 
 }
 
 const foodText = (item) => `${item.名称} ${item.份量} ${item.单位} ≈ ${item.grams} g`;
-const totalText = (total) => [total.kcal != null && `${total.kcal} kcal`, total.prot != null && `蛋白 ${total.prot} g`, total.carb != null && `碳水 ${total.carb} g`, total.fat != null && `脂肪 ${total.fat} g`].filter(Boolean).join(' / ');
+const totalText = (total) => [total.kcal != null && `${total.kcal} kcal`, total.prot != null && `蛋白 ${total.prot} g`, total.carb != null && `碳水 ${total.carb} g`, total.fat != null && `脂肪 ${total.fat} g`, total.fiber != null && `纤维 ${total.fiber} g`, total.sodium != null && `钠 ${total.sodium} mg`].filter(Boolean).join(' / ');
 export function describeFoodPlan(food, prices) {
   const lines = ['食物明细（事件备注自动解析）：'];
   for (const plan of food.plans) {
@@ -214,7 +218,8 @@ export function describeFoodPlan(food, prices) {
     }
     if (plan.total) {
       const { low, high, hedged } = plan.estimate;
-      lines.push(hedged
+      lines.push(plan.total.kcal == null ? `    备注营养单项：${totalText(plan.total)}（没有热量值，不作为总计）`
+        : hedged
         ? `    备注估算：${totalText(plan.total)}${low != null ? `（区间 ${low}–${high}）` : ''}（大致估算，写整餐热量录入，明细不按它缩放）`
         : `    备注总计：${totalText(plan.total)}（以此为准；${plan.calibration?.reason ?? '未校准'}${plan.calibration?.calibrated ? `，缩放 ${plan.calibration.scaled.join('/')}` : ''}）`);
     }
