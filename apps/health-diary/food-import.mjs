@@ -1,15 +1,20 @@
 // 餐次备注 → 食物明细 → 价格补全。import-glucose.mjs 写完餐次记录后对带「事件备注」的餐次调用：
-// 解析（food-parse）→ 匹配常吃食物（匹配不到只列名，不自动新建）→ 写明细 → 补北京价格（food-prices）。
+// 解析（food-parse）→ 匹配常吃食物（精确 > 别名/包含 > 未命中按类别默认值，不丢）→ 写明细 → 补北京价格（food-prices）。
 // 备注带营养总计段时合计以总计为准：逐项营养照常算，偏差超过 10% 的营养项按比例缩放，明细备注写「按主人备注总计校准」；
 // 「约 600 kcal」「550–650 kcal」这类大致估算不缩放（没列的配料也算在里面），只写进餐次记录的整餐热量录入。
 // 幂等：餐次已有手工明细就整餐跳过（不改备注）；只有本管线自动建的明细时按「餐次 + 食物 + 重量」键补缺。
 // 只写名字没写份量的（主人不再逐项称重）：按常吃食物的一个单位估（一段/一盒/一份），明细备注写明是默认估算。
+// 2026-12-08 起匹配不到常吃食物的不再只列名：按类别默认值（food-parse 的 categoryDefaults）估营养与份量照样建明细，名字进待补条目，
+// 补条目后重跑可校正——铁律：任何食物候选都不丢。旧行为保留为严格模式（withDetailRows 不传 fallback），只建匹配到的行。
 import { createRecords, records, recordsByIds, updateRecords } from './feishu.mjs';
-import { catalogLexicon, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
+import { catalogLexicon, categoryFallback, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
 import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, priceChannel, priceRecordFields, xinfadiQuote } from './food-prices.mjs';
 import { portionCost } from './public/pricing.mjs';
 
 export const autoNote = '自动解析：血糖仪事件备注';
+// 兜底明细的「估算方式」：飞书「食物明细」表的该字段是单选，现有选项 包装标签 / 称重换算 / 豆包目测 / 其他估算（2026-12-08 查），
+// 没有「类别默认值」；按约束不改表结构，写「其他估算」，类别写在备注里。日后 select 加了该选项，改这一个值即可。
+export const categoryEstimateMethod = '其他估算';
 export const catalogFields = ['食物名称', '别名', '品牌或规格', '每份单位', '每份重量（g）', '每份热量（kcal）', '每份碳水（g）', '每份纤维（g）', '营养资料来源', '来源和备注',
   '最近购入价（元）', '包装份数', '包装净重（g）', '每100g能量（kcal）', '每100g蛋白质（g）', '每100g脂肪（g）', '每100g碳水（g）', '每100g膳食纤维（g）', '每100g钠（mg）'];
 export const priceFields = ['食物名称', '常吃食物', '记录日期', '单价（元/500g）', '原价（元/公斤）', '来源', '市场或渠道', '备注'];
@@ -64,7 +69,8 @@ export function calibrateNutrition(resolved, total, estimate = null) {
     : matched.length === resolved.length ? '逐项累加与备注总计偏差在 10% 以内，不缩放' : '有未匹配常吃食物，未按总计校准' };
 }
 
-// 一餐的备注 → 每个食物的匹配结果、克重与营养；匹配不到的只列名（unmatched），由调用方决定，不自动新建。重量算不出来的进未解析。
+// 一餐的备注 → 每个食物的匹配结果、克重与营养。兜底链：精确名 > 别名/包含（matchFood）> 未命中按类别默认值（item.fallback），
+// 任何候选都不丢；匹配不到的仍列在 unmatched 里，行由调用方决定建不建（withDetailRows 的 fallback 模式建）。重量算不出来的进未解析。
 // 备注「甜玉米」「纳豆」没写份量：按常吃食物的一个单位（一段/一盒/条目的一份）估，没有按个计的条目才按一份 100 g。
 export function planMealFoods(meal, { catalog }) {
   // 营养词本身（蛋白/脂肪/碳水/纤维/热量/kcal…）不是食物：匹配阶段直接丢弃，不进匹配、不列未匹配，也不拿它挡校准。
@@ -78,7 +84,7 @@ export function planMealFoods(meal, { catalog }) {
     const grams = resolveGrams(portion, row);
     const basis = item.默认份量 ? `份量按默认值估算，主人未写克数：${grams.basis}` : grams.basis;
     const planned = { ...portion, grams: grams.grams, basis, 依据: basis, entry: row, method, candidates };
-    resolved.push({ ...planned, nutrition: row ? nutritionOf(planned, row) : null, scale: null });
+    resolved.push({ ...planned, fallback: row ? null : categoryFallback({ ...item, 重量g: grams.grams }), nutrition: row ? nutritionOf(planned, row) : null, scale: null });
   }
   const unmatched = resolved.filter((entry) => !entry.entry).map((entry) => entry.名称);
   const calibration = calibrateNutrition(resolved, total, estimate);
@@ -86,9 +92,11 @@ export function planMealFoods(meal, { catalog }) {
 }
 
 // 明细行：食物与营养都取匹配到的常吃食物（每 100 g × 实际重量，备注有总计且校准过的按缩放系数）；成本按最近购入价 × 重量 / 包装净重，没价留空。
+// 带 fallback 的（未收录）按类别默认值：食物写原名字、不挂常吃食物、估算方式记其他估算，备注写明未收录与类别，待补条目后重跑可校正。
 export function detailRow(item, meal, entry) {
   const weight = item.grams;
   const nutrition = item.nutrition ?? nutritionOf(item, entry);
+  const fallback = item.fallback;
   const factor = (key) => item.scale?.[key] ?? 1;
   const scaled = (value, key) => value == null ? null : Number((value * factor(key)).toFixed(2));
   const cost = portionCost(
@@ -100,20 +108,25 @@ export function detailRow(item, meal, entry) {
   const unit = genericUnits.has(item.单位) && isCount(servingUnit) && !genericUnits.has(servingUnit) ? servingUnit : item.单位;
   const calibrated = ['kcal', 'carb', 'fiber'].some((key) => factor(key) !== 1);
   return compact({
-    食物: entry['食物名称'], 所属餐次: [{ id: meal.id }], 常吃食物: [{ id: entry.record_id }],
+    食物: entry['食物名称'], 所属餐次: [{ id: meal.id }], 常吃食物: entry.record_id ? [{ id: entry.record_id }] : null,
     实际份量: item.份量, 份量单位: unit, '实际重量（g）': weight,
     '热量录入（kcal）': scaled(nutrition.kcal, 'kcal'), '碳水录入（g）': scaled(nutrition.carb, 'carb'), '纤维录入（g）': scaled(nutrition.fiber, 'fiber'),
-    '本次成本（元）': cost, 估算方式: [/标签|包装/.test(entry['营养资料来源'] ?? '') ? '包装标签' : '其他估算'],
-    备注: `${autoNote}（${meal.slot} ${meal.key}）；原文「${item.原文}」→ ${entry['食物名称']}，${item.basis}${calibrated ? '；按主人备注总计校准' : ''}`,
+    '本次成本（元）': cost, 估算方式: [fallback ? categoryEstimateMethod : /标签|包装/.test(entry['营养资料来源'] ?? '') ? '包装标签' : '其他估算'],
+    备注: fallback
+      ? `${autoNote}（${meal.slot} ${meal.key}）；原文「${item.原文}」→ 未收录，按${fallback.category}默认值估算；待补条目后重跑可校正`
+      : `${autoNote}（${meal.slot} ${meal.key}）；原文「${item.原文}」→ ${entry['食物名称']}，${item.basis}${calibrated ? '；按主人备注总计校准' : ''}`,
   });
 }
 
 // 备注写回餐次：原文整段保留，解析不出来的部分、没匹配到条目的食物各单独一行；已有原文就不重复写，只补缺的行。
-export function mealNoteText(existing, meal, unparsed, unmatched = []) {
+// 兜底模式下未收录的已建明细，那一行改写成「待补条目」；严格模式仍写「不自动新建」。
+export function mealNoteText(existing, meal, unparsed, unmatched = [], { fallback = false } = {}) {
   const text = String(existing ?? '').trim();
   const header = `血糖仪事件备注（${meal.slot} ${meal.time}）：${meal.note}`;
   const unknown = unparsed.length ? `未解析（份量未知或量词无法换算）：${unparsed.map((item) => `${item.原文 || item.名称}（${item.原因}）`).join('、')}` : null;
-  const missing = unmatched.length ? `未匹配常吃食物（不自动新建，待补条目后重跑）：${unmatched.join('、')}` : null;
+  const missing = !unmatched.length ? null : fallback
+    ? `待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：${unmatched.join('、')}`
+    : `未匹配常吃食物（不自动新建，待补条目后重跑）：${unmatched.join('、')}`;
   const lines = text ? text.split('\n') : [];
   if (!text.includes(meal.note)) lines.push(header);
   for (const line of [unknown, missing]) if (line && !lines.includes(line)) lines.push(line);
@@ -132,24 +145,42 @@ export function planFoods({ meals, catalog, details = [] }) {
   return { plans, details: [], notes: [] };
 }
 
+// 待补条目：这次导入里没匹配到常吃食物的名字（去重，带推断类别），补条目后重跑可校正。
+export function pendingEntries(food) {
+  const seen = new Map();
+  for (const plan of food.plans) for (const item of plan.resolved) if (item.fallback && !seen.has(item.名称)) seen.set(item.名称, item.fallback.category);
+  return [...seen].map(([名称, category]) => ({ 名称, category }));
+}
+export const pendingText = (pending) => pending.map((item) => `${item.名称}（${item.category}）`).join('、');
+
 // 补全要写的明细与餐次备注；preview（dry-run）时匹配到的条目没有 record_id 也照算，只用来数数和打印。
-export function withDetailRows(food, { catalog, preview = false }) {
+// fallback 模式下未收录的也建行（按类别默认值，不挂常吃食物）；严格模式（默认）只建匹配到的，未收录的只列名。
+export function withDetailRows(food, { catalog, preview = false, fallback = false } = {}) {
   const details = [];
   const notes = [];
   for (const plan of food.plans) {
     if (plan.skip) continue;
     for (const item of plan.resolved) {
       const entry = item.entry;
-      if (!entry || (!preview && !entry.record_id)) continue;
+      if (!entry) {
+        if (!fallback || !item.fallback) continue;
+        const estimate = item.fallback;
+        const row = detailRow({ ...item, 份量: estimate.份量, 单位: estimate.单位, grams: estimate.grams, nutrition: estimate.nutrition }, plan.meal, { 食物名称: item.名称 });
+        const key = `${plan.meal.id}|${detailKey(row)}`;
+        if (plan.autoKeys.has(detailKey(row)) || details.some((other) => other.key === key)) continue;
+        details.push({ key, meal: plan.meal, fields: row });
+        continue;
+      }
+      if (!preview && !entry.record_id) continue;
       const row = detailRow(item, plan.meal, entry);
       const key = `${plan.meal.id}|${detailKey(row)}`;
       if (plan.autoKeys.has(detailKey(row)) || details.some((other) => other.key === key)) continue;
       details.push({ key, meal: plan.meal, fields: row });
     }
-    const note = mealNoteText(plan.meal.existingNote, plan.meal, plan.unparsed, plan.unmatched);
+    const note = mealNoteText(plan.meal.existingNote, plan.meal, plan.unparsed, plan.unmatched, { fallback });
     if (note !== String(plan.meal.existingNote ?? '').trim()) notes.push({ meal: plan.meal, fields: { [noteField]: note } });
   }
-  return { ...food, details, notes };
+  return { ...food, details, notes, fallback };
 }
 
 // 价格补全计划：只查需要北京价的条目（没价、或现有行情来自外地），主人购入价与已有北京价的条目不动。
@@ -185,14 +216,14 @@ export async function readFoodContext(mealIds) {
   return { catalog, priceRows, details };
 }
 
-// 执行：重新读一遍目录与明细 → 写明细 → 回写餐次备注 → 写价格记录与最近购入价。常吃食物不自动新建：匹配不到的列在餐次备注里，等主人补条目后重跑补缺。
+// 执行：重新读一遍目录与明细 → 写明细 → 回写餐次备注 → 写价格记录与最近购入价。常吃食物不自动新建：匹配不到的按类别默认值建明细、列入待补条目，等主人补条目后重跑。
 export async function applyFoods({ meals }, { price = true, fetchImpl, log = () => {} } = {}) {
   const fresh = await readFoodContext(meals.map((meal) => meal.id).filter(Boolean));
   const notesNow = new Map((await recordsByIds('餐次记录', meals.map((meal) => meal.id).filter(Boolean), [noteField])).map((row) => [row.record_id, row[noteField]]));
   const food = planFoods({ meals: meals.map((meal) => ({ ...meal, existingNote: notesNow.get(meal.id) })), catalog: fresh.catalog, details: fresh.details });
-  const unmatched = food.plans.flatMap((plan) => plan.unmatched);
-  log(`未匹配常吃食物（不自动新建）：${unmatched.length ? [...new Set(unmatched)].join('、') : '无'}`);
-  const planned = withDetailRows(food, { catalog: fresh.catalog });
+  const pending = pendingEntries(food);
+  log(`待补条目（未收录，按类别默认值建明细）：${pending.length ? pendingText(pending) : '无'}`);
+  const planned = withDetailRows(food, { catalog: fresh.catalog, fallback: true });
   const details = planned.details;
   const detailIds = details.length ? await createRecords('食物明细', details.map((item) => item.fields)) : [];
   details.forEach((item, index) => { item.id = detailIds[index]; });
@@ -207,14 +238,17 @@ export async function applyFoods({ meals }, { price = true, fetchImpl, log = () 
 }
 
 const foodText = (item) => `${item.名称} ${item.份量} ${item.单位} ≈ ${item.grams} g`;
-const totalText = (total) => [total.kcal != null && `${total.kcal} kcal`, total.prot != null && `蛋白 ${total.prot} g`, total.carb != null && `碳水 ${total.carb} g`, total.fat != null && `脂肪 ${total.fat} g`, total.fiber != null && `纤维 ${total.fiber} g`, total.sodium != null && `钠 ${total.sodium} mg`].filter(Boolean).join(' / ');
+const totalText = (total) => [total.kcal != null && `${total.kcal} kcal`, total.prot != null && `蛋白 ${total.prot} g`, total.carb != null && `碳水 ${total.carb} g`, total.fat != null && `脂肪 ${total.fat} g`, total.fiber != null && `纤维 ${total.fiber} g`, total.sodium != null && `钠 ${total.sodium} mg`, total.sugar != null && `糖 ${total.sugar} g`, total.calcium != null && `钙 ${total.calcium} mg`].filter(Boolean).join(' / ');
 export function describeFoodPlan(food, prices) {
   const lines = ['食物明细（事件备注自动解析）：'];
   for (const plan of food.plans) {
     const meal = plan.meal;
     lines.push(`  ${meal.key} ${meal.slot}：${plan.skip ? `${plan.skip}，不重复建` : `新建 ${food.details.filter((item) => item.meal === meal).length} 条明细`}`);
     for (const item of plan.resolved) {
-      lines.push(`    ${foodText(item)} → ${item.entry ? item.entry['食物名称'] : `无条目（${item.名称}）`}（${item.method ?? '未匹配'}${item.candidates.length ? `，歧义：${item.candidates.join('、')}` : ''}）`);
+      // 兜底模式按要建行的份量与克重显示；严格模式显示解析层的。
+      const estimate = food.fallback && item.fallback ? item.fallback : null;
+      const shown = estimate ? { ...item, 份量: estimate.份量, 单位: estimate.单位, grams: estimate.grams } : item;
+      lines.push(`    ${foodText(shown)} → ${item.entry ? item.entry['食物名称'] : `无条目（${item.名称}）`}（${item.method ?? (estimate ? `未匹配，按${estimate.category}默认值` : '未匹配')}${item.candidates.length ? `，歧义：${item.candidates.join('、')}` : ''}）`);
     }
     if (plan.total) {
       const { low, high, hedged } = plan.estimate;
@@ -223,9 +257,12 @@ export function describeFoodPlan(food, prices) {
         ? `    备注估算：${totalText(plan.total)}${low != null ? `（区间 ${low}–${high}）` : ''}（大致估算，写整餐热量录入，明细不按它缩放）`
         : `    备注总计：${totalText(plan.total)}（以此为准；${plan.calibration?.reason ?? '未校准'}${plan.calibration?.calibrated ? `，缩放 ${plan.calibration.scaled.join('/')}` : ''}）`);
     }
-    if (plan.unmatched.length) lines.push(`    未匹配常吃食物（不自动新建）：${plan.unmatched.join('、')}`);
+    if (plan.unmatched.length) lines.push(food.fallback ? `    待补条目（已按类别默认值建明细）：${plan.unmatched.join('、')}` : `    未匹配常吃食物（不自动新建）：${plan.unmatched.join('、')}`);
     if (plan.unparsed.length) lines.push(`    未解析：${plan.unparsed.map((item) => `${item.原文 || item.名称}（${item.原因}）`).join('、')}`);
   }
+  // 待补条目：导入结束时打印——没收录的食物名与推断类别，补条目后重跑可校正。
+  const pending = pendingEntries(food);
+  if (pending.length) lines.push(`待补条目（${food.fallback ? '未收录，已按类别默认值建明细，补条目后重跑可校正' : '未收录，未建明细，补条目后重跑'}）：${pendingText(pending)}`);
   if (food.notes.length) lines.push(`餐次备注：补写 ${food.notes.length} 餐（原文 + 未解析/未匹配清单）`);
   lines.push('价格补全（生鲜→北京新发地官网，包装食品→抖音商城；查不到留空）：');
   for (const item of prices) {

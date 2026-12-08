@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateDirectory } from './cache.mjs';
 import { createRecords, deleteRecords, parseGlucoseFile, records, recordsByIds, updateRecords, uploadAttachment } from './feishu.mjs';
-import { applyFoods, describeFoodPlan, energyField, energyKeys, mealEnergyFields, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
+import { applyFoods, describeFoodPlan, energyField, energyKeys, mealEnergyFields, pendingEntries, pendingText, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
 import { eightPointKeys, eightPoints, gmi, glucoseStats, localClock, localDay, mealReactions, midnight, mealTypes, tierShares, windowSamples } from './glucose.mjs';
 
 const hourMs = 3600000;
@@ -506,12 +506,13 @@ async function execute(plan, analysis, file, options, existing, progress) {
 }
 
 // 带事件备注的餐次先算一份食物计划给 dry-run / --json 看：解析、匹配、要查的价（会访问新发地官网，不写飞书）。
+// 与正式导入一样走兜底模式：未收录的食物也按类别默认值列出要建的明细，预览看到的就是会写进去的。
 export async function previewFoods(plan, options) {
   const noted = plan.mealUpserts.filter((item) => item.note?.trim());
   if (!noted.length) return null;
   const context = await readFoodContext(noted.map((item) => item.id).filter(Boolean));
   const planned = planFoods({ meals: noted, catalog: context.catalog, details: context.details });
-  const food = withDetailRows(planned, { catalog: context.catalog, preview: true });
+  const food = withDetailRows(planned, { catalog: context.catalog, preview: true, fallback: true });
   const prices = await planPrices(touchedEntries(food), { priceRows: context.priceRows, price: options.price });
   return { food, prices };
 }
@@ -557,10 +558,11 @@ async function main() {
     if (result.removed?.length || result.kept?.length) console.log(`重复餐次行：已删除空行 ${result.removed?.length ?? 0} 条${result.removed?.length ? `（${result.removed.join('、')}）` : ''}${result.kept?.length ? `；${result.kept.join('、')} 挂有食物明细未删除，请人工合并` : ''}。`);
     if (result.foods) {
       const { details, notes, prices } = result.foods;
-      const unmatched = [...new Set(result.foods.plans.flatMap((plan) => plan.unmatched))];
+      const pending = pendingEntries(result.foods);
       const written = prices.filter((item) => item.status === '写入');
       const missing = prices.filter((item) => /^(查不到|无查价渠道)/.test(item.status)).map((item) => item.entry['食物名称']);
-      console.log(`食物明细：食物明细新建 ${details.length} 条、餐次备注补写 ${notes.length} 餐、未匹配常吃食物 ${unmatched.length} 项${unmatched.length ? `（${unmatched.join('、')}，未自动新建，待补条目后重跑）` : ''}；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
+      // 待补条目在导入结束时打印：没收录的食物名与推断类别——这些已按类别默认值建了明细，补条目后重跑可校正。
+      console.log(`食物明细：食物明细新建 ${details.length} 条、餐次备注补写 ${notes.length} 餐、待补条目 ${pending.length} 项${pending.length ? `（${pendingText(pending)}，未收录，已按类别默认值建明细，补条目后重跑可校正）` : ''}；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
     }
   } catch (error) {
     if (lock) console.error(`进度文件：${progressPath}（重跑同一文件会接着做）。`);

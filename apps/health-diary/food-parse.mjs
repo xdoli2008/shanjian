@@ -4,8 +4,12 @@
 // 2026-12-05 起早午餐只写「中午吃了啥」级别的简述加一个大致热量（约 600 kcal / 550–650 kcal）：区间取中位，估算值不拿来缩放明细。
 // 2026-12-06 起「47.6g蛋白」这类数值在前的营养短语一律当营养字段抽走（不以热量值为锚）；营养词本身不当食物匹配。
 // 同日起只写名字不写份量是常态（主人不再逐项称重）：按一份估算，匹配到常吃食物后按条目的每份重量重算；重量上限看单个而不是合计。
+// 2026-12-08 起按「封闭集合白名单 + 开放集合兜底」分层：营养词、量词、语气词、纯数字标点是封闭集合（就这些，命中即剥离），
+// 其余候选词一律当食物，不再判断「是不是已知食物」——食物是开放集合，穷举不完，每天都会冒出新名字。
+// 词表（commonLexicon / catalogLexicon）只用来切无分隔符的连写，切不出两个以上已知词就整段当一个名字；匹配不到常吃食物由导入层按
+// 类别默认值估营养（categoryDefaults / inferCategory / categoryFallback），任何候选词都不丢。
 
-export const massUnits = { 克: 1, g: 1, 公斤: 1000, 千克: 1000, kg: 1000, 斤: 500, 两: 50, 毫升: 1, ml: 1 };
+export const massUnits = { 克: 1, g: 1, 公斤: 1000, 千克: 1000, kg: 1000, 斤: 500, 两: 50, 毫升: 1, ml: 1, 升: 1000, l: 1000 };
 // 「份」是份量不是固定克数；其余非质量单位都按个数换算。
 const portionUnits = new Set(['份']);
 export const isMass = (unit) => unit != null && unit.toLowerCase() in massUnits;
@@ -37,6 +41,7 @@ export const unitGrams = [
   { unit: '袋', grams: 20, source: '通用兜底：一小袋按 20 g' },
   { unit: '包', grams: 50, source: '通用兜底：一小包按 50 g' },
   { unit: '把', grams: 100, source: '一把（金针菇/青菜）按 100 g' },
+  { unit: '串', grams: 100, source: '通用兜底：一串（烤串/糖葫芦/葡萄）按 100 g' },
   { unit: '份', grams: 100, source: '通用兜底：一份按 100 g' },
   { unit: '罐', grams: 330, source: '一罐饮料 330 ml 按 330 g' },
   { unit: '瓶', grams: 500, source: '一瓶按 500 g' },
@@ -100,6 +105,50 @@ export function categoryOf(name) {
   return categoryWords.find(([, pattern]) => pattern.test(text))?.[0] ?? '其他';
 }
 
+// —— 开放集合的兜底：类别默认值 ——
+// 常吃食物里没有的食物不丢：按名字里的关键字粗分到八类，用每 100 g 可食部的保守默认值估营养，份量按该类惯例。
+// 这些是估算不是成分表数据：明细备注写明「未收录，按<类别>默认值估算」，名字进待补条目，补条目后重跑可校正。
+// 改表即改口径；乳制品按一杯 200 ml（≈ 200 g）计。
+export const categoryDefaults = {
+  肉类: { per100: { energy: 200, protein: 18, fat: 13, carbs: 1, fiber: 0 }, portion: { 份量: 1, 单位: '份', grams: 80 } },
+  水产: { per100: { energy: 100, protein: 17, fat: 2, carbs: 1, fiber: 0 }, portion: { 份量: 1, 单位: '份', grams: 80 } },
+  主食: { per100: { energy: 230, protein: 6, fat: 3, carbs: 46, fiber: 2 }, portion: { 份量: 1, 单位: '份', grams: 100 } },
+  蔬菜: { per100: { energy: 30, protein: 1.5, fat: 0.3, carbs: 4.5, fiber: 1.5 }, portion: { 份量: 1, 单位: '份', grams: 100 } },
+  水果: { per100: { energy: 55, protein: 0.7, fat: 0.3, carbs: 13, fiber: 1.5 }, portion: { 份量: 1, 单位: '份', grams: 100 } },
+  乳制品: { per100: { energy: 65, protein: 3.3, fat: 3.6, carbs: 4.8, fiber: 0 }, portion: { 份量: 200, 单位: 'ml', grams: 200 } },
+  零食: { per100: { energy: 450, protein: 7, fat: 20, carbs: 60, fiber: 3 }, portion: { 份量: 1, 单位: '份', grams: 30 } },
+  通用: { per100: { energy: 120, protein: 6, fat: 5, carbs: 12, fiber: 1 }, portion: { 份量: 1, 单位: '份', grams: 100 } },
+};
+// 类别推断：按关键字粗分，顺序即优先级。零食先于一切（鸡蛋卷/蛋糕不是肉），但「糖」只认糖果或结尾（糖醋排骨不是零食）；
+// 主食先于肉（鸡蛋灌饼/牛肉面/肉包子按主食估更接近实际），肉/水产再于乳制品（奶黄包是主食）；乳制品先于水果（椰奶），
+// 水果先于蔬菜，但「桃(?!番茄|西红柿)」「果(?!茄)」让樱桃番茄/圣女果落回蔬菜（normalizeName 已把番茄同义成西红柿）；「包(?!菜)」免得包菜落进主食，
+// 饮品（咖啡/可乐/茶）没有单独一类，落通用；推断不了的也落通用——宁可估一个，不许留空。
+const categoryRules = [
+  ['零食', /饼干|威化|巧克力|薯片|糖果|奶糖|软糖|糖$|布丁|蛋糕|淇淋|激凌|雪糕|辣条|锅巴|爆米花|曲奇|坚果|杏仁|果冻|酥$|零食|蛋卷|蛋挞/],
+  ['主食', /饭|面|粉|粥|糊|包(?!菜)|饼|馒头|面包|麦片|吐司|饺|馄饨|烧麦|汤圆|元宵|粽子|月饼|年糕|红薯|紫薯|土豆|山药|玉米/],
+  ['肉类', /肉|鸡|鸭|鹅|牛(?!奶|油|轧|角|蒡)|猪|羊(?!奶)|排骨|腿|翅|肠|蛋(?!糕)/],
+  ['水产', /鱼|虾|蟹|贝|鱿|蛤|蛎|海参/],
+  ['乳制品', /奶|乳|豆浆|豆奶/],
+  ['水果', /(?<!圣女)果(?!茄)|莓|桃(?!番茄|西红柿)|苹果|香蕉|橙|梨|橘|柚|柠|葡|枣|芒|荔|椰|榴莲|龙眼|提子|枇杷|李|杏(?!鲍)|菠萝|西瓜|哈密瓜|甜瓜|木瓜|香瓜/],
+  ['蔬菜', /菜|瓜|椒|菇|笋|豆|萝卜|圣女果|番茄|西红柿|葱|蒜|茄|芹|藕|菠|韭|秋葵|菌|芽/],
+];
+export function inferCategory(name) {
+  const text = bare(normalizeName(name));
+  return categoryRules.find(([, pattern]) => pattern.test(text))?.[0] ?? '通用';
+}
+
+// 未收录食物的兜底：类别、份量、每 100 g 默认值与按克重算好的营养。只写名字的（或量词换不出克重的）按该类惯例份量；
+// 写了份量且换得出克重的保留量词换算的克重（「奇亚籽布丁 100g」就是 100 g）。营养与 nutritionOf 同形，保留两位。
+export function categoryFallback(item) {
+  const category = inferCategory(item.名称);
+  const { per100, portion: defaultPortion } = categoryDefaults[category];
+  const own = !item.默认份量 && item.重量g != null;
+  const { 份量, 单位, grams } = own ? { 份量: item.份量, 单位: item.单位, grams: item.重量g } : defaultPortion;
+  const scale = (value) => Number((value * grams / 100).toFixed(2));
+  return { category, per100, 份量, 单位, grams, defaultPortion: !own,
+    nutrition: { kcal: scale(per100.energy), carb: scale(per100.carbs), fiber: scale(per100.fiber), prot: scale(per100.protein), fat: scale(per100.fat) } };
+}
+
 // —— 备注里的整餐热量与营养总计段 ——
 // 总计段形如「370 kcal蛋白48g碳水26g」「热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪 12 g」「47.6g蛋白,7.9g脂肪」，分隔符、顺序、大小写不限。
 // 标签在前的字段以热量值为锚：有热量数值时「蛋白/碳水/脂肪/纤维/钠 + 数值 + 克」才按营养抽走；没有热量值时「蛋白 48 g」可能是食物（蛋清），不抽。
@@ -109,18 +158,21 @@ export function categoryOf(name) {
 // 不以热量值为锚（12-05 晚餐「418kcal,47.6g蛋白」的「蛋白」曾被当成食物，按「包含」匹配到「乳清蛋白威化」）。营养词后面不能再接汉字（「10g蛋白粉」是食物）。
 // 一条正则从左到右扫：连写段按开头的元素定读法——「蛋白48g碳水26g」按标签在前，「47.6g蛋白 7.9g脂肪」按数值在前；空组 loose 标记数值在前的匹配。
 const labelPrefix = '(?:总|净|合计|小计|总计|摄入)?';
-const nutrientLabels = `${labelPrefix}(?:蛋白质?|脂肪|油脂|碳水(?:化合物)?|膳食纤维|纤维|钠)`;
-const nutrientKeys = { 蛋白: 'prot', 蛋白质: 'prot', 脂肪: 'fat', 油脂: 'fat', 碳水: 'carb', 碳水化合物: 'carb', 膳食纤维: 'fiber', 纤维: 'fiber', 钠: 'sodium' };
-const nutritionPattern = new RegExp(`${labelPrefix}(?:热量|能量)\\s*[:：=]?\\s*(?<kcalA>\\d+(?:\\.\\d+)?)(?:\\s*(?:kcal|千卡|大卡|卡路里))?|(?<kcalB>\\d+(?:\\.\\d+)?)\\s*(?:kcal|千卡|大卡|卡路里)|(?<![\\u4e00-\\u9fa5])(?<label>${nutrientLabels})\\s*[:：=]?\\s*(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)|(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)\\s*[:：=,，、;；]?\\s*(?<label>${nutrientLabels})(?![\\u4e00-\\u9fa5])(?<loose>)`, 'gi');
+const nutrientLabels = `${labelPrefix}(?:蛋白质?|脂肪|油脂|碳水(?:化合物)?|膳食纤维|纤维|钠|钙|糖)`;
+const nutrientKeys = { 蛋白: 'prot', 蛋白质: 'prot', 脂肪: 'fat', 油脂: 'fat', 碳水: 'carb', 碳水化合物: 'carb', 膳食纤维: 'fiber', 纤维: 'fiber', 钠: 'sodium', 钙: 'calcium', 糖: 'sugar' };
+// 热量单位 kcal / 千卡 / 大卡 / 卡路里 原值；kJ 按 1 kJ = 0.239 kcal 换算。
+const nutritionPattern = new RegExp(`${labelPrefix}(?:热量|能量)\\s*[:：=]?\\s*(?<kcalA>\\d+(?:\\.\\d+)?)(?:\\s*(?<kcalUnitA>kcal|千卡|大卡|卡路里|kJ))?|(?<kcalB>\\d+(?:\\.\\d+)?)\\s*(?<kcalUnitB>kcal|千卡|大卡|卡路里|kJ)|(?<![\\u4e00-\\u9fa5])(?<label>${nutrientLabels})\\s*[:：=]?\\s*(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)|(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)\\s*[:：=,，、;；]?\\s*(?<label>${nutrientLabels})(?![\\u4e00-\\u9fa5])(?<loose>)`, 'gi');
 // 整餐热量区间：「550–650 kcal」「550~650 kcal」「550 到 650 kcal」；带「热量/能量」标签时单位可省（「热量 550–650」）。
 // 必须先于单值匹配并整段抽走，否则上限「650 kcal」会被当成单值、剩下的「550」会被当成克数。
 const energyRangePattern = /(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡|卡路里)|(?:总|净|合计|小计|总计|摄入)?(?:热量|能量)\s*[:：=]?\s*(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)(?:\s*(?:kcal|千卡|大卡|卡路里))?/gi;
 // 单值前后的约数词：「约 600 kcal」「大概600大卡」「~600 kcal」「600 kcal 左右」。带这些的热量是大致估算，不是逐项合计。
 const hedgeBefore = /(?:约|大概|大约|差不多|大致|估计|~|～|≈)\s*(?:有|是)?\s*$/i;
 const hedgeAfter = /^\s*(?:左右|上下)/;
-// 一条营养字段 → [键, 数值]；钠统一记毫克（「1.2g钠」→ 1200）。
+// 一条营养字段 → [键, 数值]；钠统一记毫克（「1.2g钠」→ 1200）；kJ 换算成 kcal。
 const nutrientOf = ({ groups }) => {
-  if (groups.kcalA != null || groups.kcalB != null) return ['kcal', Number(groups.kcalA ?? groups.kcalB)];
+  const toKcal = (value, unit) => unit !== undefined && unit.toLowerCase() === 'kj' ? Math.round(Number(value) * 0.239) : Number(value);
+  if (groups.kcalA != null) return ['kcal', toKcal(groups.kcalA, groups.kcalUnitA)];
+  if (groups.kcalB != null) return ['kcal', toKcal(groups.kcalB, groups.kcalUnitB)];
   const key = nutrientKeys[groups.label.replace(/^(?:总|净|合计|小计|总计|摄入)/, '')];
   return [key, key === 'sodium' && groups.unit !== 'mg' ? Number(groups.num) * 1000 : Number(groups.num)];
 };
@@ -162,8 +214,8 @@ const fraction = /(\d)\s*[\/／]\s*(\d)/g;
 // 「和」夹在两个汉字之间是并列（「炒菜和米饭」），不是名称的一部分；开头的「和牛」「和田枣」不拆。
 const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)|(?<=[\u4e00-\u9fa5])和(?=[\u4e00-\u9fa5])/;
 // 语气词、口头语、时态助词：整段删掉，不参与食物名（「嗯 1/3 份儿包菜」的「嗯」不是食物）。
-// 约数词、餐次与时段词（「午餐 5 只虾」「中午吃了炒菜和米饭，约 600 kcal」）同理：不是食物，也不带份量。
-const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|还有|另外|再加|加了|剩余|再来|吃了|喝了|约|估计|大致|早饭|午饭|早餐|午餐|晚餐|加餐|夜宵|早上|中午|下午|晚上/g;
+// 约数词、餐次与时段词（「午餐 5 只虾」「中午吃了炒菜和米饭，约 600 kcal」「今天吃了鲷鱼烧」）同理：不是食物，也不带份量。
+const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|最后|还有|另外|再加|加了|剩余|再来|吃了|喝了|吃点|吃些|喝点|喝些|约|估计|大致|早饭|午饭|早餐|午餐|晚餐|加餐|夜宵|早上|中午|下午|晚上|上午|凌晨|傍晚|今天|昨天|明天|后天|前天|刚才|现在/g;
 // 修饰词：从名称里去掉；带「一些/少许/少量/若干」又没有数字的，份量记为未知而不是丢掉。
 const modifiers = ['差不多', '大约', '大概', '左右', '一些', '少许', '少量', '若干', '新鲜', '散养', '散牧', '有机', '原味', '无糖', '低脂', '脱脂', '全脂', '纯', '再来', '还有', '另外', '再加', '加了', '剩余'];
 const vagueWords = new Set(['一些', '少许', '少量', '若干']);
@@ -199,7 +251,7 @@ function cleanName(raw) {
   return { name: bare(name).replace(/^的|的$/g, '').trim(), vague };
 }
 
-const unitWords = '小碗|大碗|小杯|大杯|小勺|大勺|小份|大份|小块|大块|小袋|小包|小碟|汤匙|茶匙|毫升|公斤|千克|克|勺|杯|碗|碟|片|块|袋|包|根|段|支|条|瓣|朵|罐|瓶|盒|板|把|份|个|只|颗|粒|枚|斤|两|g|kg|ml';
+const unitWords = '小碗|大碗|小杯|大杯|小勺|大勺|小份|大份|小块|大块|小袋|小包|小碟|汤匙|茶匙|毫升|公斤|千克|克|勺|杯|碗|碟|片|块|袋|包|根|段|支|条|瓣|朵|罐|瓶|盒|板|把|串|份|个|只|颗|粒|枚|斤|两|升|g|kg|ml|l';
 const unitAliases = { 小碗: '碗', 大碗: '碗', 小杯: '杯', 大杯: '杯', 小勺: '勺', 大勺: '勺', 小份: '份', 大份: '份', 小块: '块', 大块: '块', 小袋: '袋', 小包: '包' };
 // 数字（含「1/3」分数）、中文数字、两、半；量词可带儿化（「份儿包菜」）。
 const quantity = new RegExp(`(\\d+(?:\\.\\d+)?(?:\\/\\d+(?:\\.\\d+)?)?|[一二三四五六七八九十]+|两|半|几[十百]?)\\s*((?:${unitWords})(?:儿)?)?`, 'gi');
@@ -248,7 +300,9 @@ export function catalogLexicon(rows) {
 }
 
 function splitRun(text, lexicon) {
-  const run = text.replace(/\s+/g, '').replace(/^(?:吃|喝)/, '');
+  // 「吃个苹果」「吃了个苹果」「喝了杯豆浆」「来碗汤」：开头的动词（语气词已剥掉「吃了」时会只剩量词）和跟班的无数字量词不是名称；
+  // 「个」总是剥，其余量词后面至少剩两个字才剥，免得「碗面」「盒饭」被削成一个字。
+  const run = text.replace(/\s+/g, '').replace(/^(?:吃|喝|来)(?:了|过)?/, '').replace(/^个(?=.)/, '').replace(/^(?:杯|碗|份|块|片|根|颗|粒|串|把|袋|盒|瓶|支|条|勺|碟|包(?!菜))(?=..)/, '');
   // 纯标点、只剩修饰词、没有文字的碎片不是名称。
   if (!run || !/[\u4e00-\u9fa5A-Za-z0-9]/.test(run) || !cleanName(run).name) return [];
   if (lexicon.words.has(run.toLowerCase())) return [run];
@@ -426,8 +480,8 @@ function scoreEntry(query, row) {
 }
 
 // 营养词本身不是食物：「蛋白 2 个」「48g脂肪」「kcal」这类候选词在匹配阶段直接丢弃，不进匹配也不列未匹配（「蛋白」曾按「包含」匹配到「乳清蛋白威化」）；
-// 单独成词的「总/净/合计/摄入」只可能是从「总热量」这类标签上掉下来的，同样丢弃。
-const nutritionWords = /^(?:(?:总|净|合计|小计|总计|摄入)?(?:蛋白质?|脂肪|油脂|碳水(?:化合物)?|膳食纤维|纤维|热量|能量|千卡|大卡|卡路里|kcal|钠)+|总|净|合计|小计|总计|摄入)$/;
+// 单独成词的「总/净/合计/摄入」只可能是从「总热量」这类标签上掉下来的，同样丢弃。营养词是封闭集合，就这些。
+const nutritionWords = /^(?:(?:总|净|合计|小计|总计|摄入)?(?:蛋白质?|脂肪|油脂|碳水(?:化合物)?|膳食纤维|纤维|热量|能量|千卡|大卡|卡路里|kcal|kj|钠|钙|糖)+|总|净|合计|小计|总计|摄入)$/;
 export const isNutritionWord = (name) => nutritionWords.test(normalizeName(name));
 
 // 名称匹配常吃食物：精确（名称或别名）> 包含 > 字序；并列最高分视为歧义不匹配。匹配不到由调用方决定（不自动新建）。

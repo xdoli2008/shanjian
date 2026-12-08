@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoryOf, extractNutrition, gramsFor, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
+import { categoryDefaults, categoryFallback, categoryOf, extractNutrition, gramsFor, inferCategory, isNutritionWord, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
 
 const brief = ({ 名称, 份量, 单位, 重量g }) => [名称, 份量, 单位, 重量g];
 // 没有区间、不是约数的热量：estimate 的固定形状。
@@ -243,4 +243,81 @@ test('12-05/12-06 其余真实备注：只写名字的按一份估、半根/毫�
   assert.deepEqual(parseFoods('「鸡蛋」 2 个、4 个小蓝莓。').items.map(({ 名称, 份量, 单位 }) => [名称, 份量, 单位]), [['鸡蛋', 2, '个'], ['小蓝莓', 4, '个']]);
   const hit = (name) => { const { row, method } = matchFood(name, catalog); return [row?.食物名称 ?? null, method]; };
   assert.deepEqual([hit('鸡蛋、'), hit('，鸡蛋'), hit('（鸡蛋）'), hit('「鸡蛋」')], [['鸡蛋', '精确'], ['鸡蛋', '精确'], ['鸡蛋', '精确'], ['鸡蛋', '精确']]);
+});
+
+test('封闭集合白名单 + 开放集合兜底（解析层）：营养词/量词/语气词/纯数字标点命中即剥离，其余候选词一律当食物，不按词表判「是不是食物」', () => {
+  // 12-08 主人吃的目录里没有的东西：三条都照常成项，不因为词表/常吃食物里没有就丢。
+  const tai = parseFoods('今天吃了鲷鱼烧和一个不存在的菜');
+  assert.deepEqual([tai.items.map(brief), tai.unparsed], [[['鲷鱼烧', 1, '份', 100], ['不存在菜', 1, '个', 150]], []]);
+  assert.deepEqual([tai.items[0].默认份量, tai.items[1].默认份量], [true, undefined]);
+  assert.deepEqual(parseFoods('一根烤肠 一份炒青菜').items.map(brief), [['烤肠', 1, '根', 100], ['炒青菜', 1, '份', 100]]);
+  assert.deepEqual(parseFoods('奇亚籽布丁 100g').items.map(brief), [['奇亚籽布丁', 100, 'g', 100]]);
+  // 封闭集合就这些：今天/明天/最后/吃个/喝杯 是语气词，串/升/L 是量词，kJ/钙/糖 是营养词——剥离后不进食物也不进未解析。
+  assert.deepEqual(parseFoods('最后 2 串烤串 0.5L 牛奶').items.map(brief), [['烤串', 2, '串', 200], ['牛奶', 0.5, 'l', 500]]);
+  assert.deepEqual(parseFoods('明天吃个提拉米苏，再加一杯杨枝甘露').items.map(brief), [['提拉米苏', 1, '份', 100], ['杨枝甘露', 1, '杯', 120]]);
+  // 「喝杯豆浆」的无数字量词不算份量：名字剥干净后按只写名字的默认份量估（1 份），不丢。
+  assert.deepEqual(parseFoods('喝了杯豆浆').items.map(brief), [['豆浆', 1, '份', 100]]);
+  // 开头的量词后面只剩一个字的（碗汤）不剥，免得「盒饭」「碗面」这类真名字被削。
+  assert.deepEqual(parseFoods('吃了个苹果，来碗汤，盒饭，碗面').items.map((item) => item.名称), ['苹果', '碗汤', '盒饭', '碗面']);
+  // kJ 按 0.239 换算成 kcal（带不带「热量」标签都认）；钙、糖 数值在前也抽走；没有单位的 kcal 原值不动。
+  assert.deepEqual(extractNutrition('热量 500 kJ 300mg钙 10g糖').total, { kcal: 120, prot: null, carb: null, fat: null, calcium: 300, sugar: 10 });
+  assert.equal(extractNutrition('500kJ').total.kcal, 120);
+  assert.equal(extractNutrition('418kcal').total.kcal, 418);
+  assert.equal(extractNutrition('热量 475 千卡').total.kcal, 475);
+  for (const word of ['kJ', 'KJ', '钙', '糖', '总']) assert.ok(isNutritionWord(word), word);
+  for (const word of ['白糖', '蛋白粉', '糖果', '奶糖', '黑糖']) assert.ok(!isNutritionWord(word), word);
+  // 「10g糖」是营养字段不建项；「白糖 5g」是食物照建。
+  const sugar = parseFoods('咖啡 10g糖 白糖 5g');
+  assert.deepEqual([sugar.items.map(brief), sugar.total], [[['咖啡', 1, '份', 100], ['白糖', 5, 'g', 5]], { kcal: null, prot: null, carb: null, fat: null, sugar: 10 }]);
+});
+
+test('类别默认值：八类每 100 g 营养与惯例份量成表；按关键字推断类别，推断不了的落通用；兜底份量只写名字按惯例、写了份量按量词', () => {
+  assert.deepEqual(Object.keys(categoryDefaults), ['肉类', '水产', '主食', '蔬菜', '水果', '乳制品', '零食', '通用']);
+  for (const { per100, portion } of Object.values(categoryDefaults)) {
+    assert.ok(per100.energy > 0 && per100.protein >= 0 && per100.fat >= 0 && per100.carbs >= 0 && per100.fiber >= 0 && portion.grams > 0, JSON.stringify(per100));
+    // 能量与三大营养素大致自洽：4×(蛋白+碳水) + 9×脂肪 ≈ 能量（±25%）。
+    assert.ok(Math.abs((4 * (per100.protein + per100.carbs) + 9 * per100.fat) / per100.energy - 1) < 0.25, JSON.stringify(per100));
+    assert.ok(['g', 'ml', '份'].includes(portion.单位));
+  }
+  assert.deepEqual([categoryDefaults.肉类.per100, categoryDefaults.肉类.portion, categoryDefaults.乳制品.portion, categoryDefaults.零食.portion],
+    [{ energy: 200, protein: 18, fat: 13, carbs: 1, fiber: 0 }, { 份量: 1, 单位: '份', grams: 80 }, { 份量: 200, 单位: 'ml', grams: 200 }, { 份量: 1, 单位: '份', grams: 30 }]);
+  // 类别推断：按关键字粗分，常见食物名各归其类；单字词的前瞻排除牛奶/包菜/樱桃番茄/杏鲍菇这类陷阱。
+  const infer = (names, category) => assert.deepEqual(names.filter((name) => inferCategory(name) !== category), [], category);
+  infer(['鲷鱼烧', '黄花鱼丸', '酸菜鱼', '虾仁', '蟹棒', '花蛤'], '水产');
+  infer(['烤肠', '咖喱鸡腿', '牛排', '排骨', '鸡翅', '糖醋排骨', '鱼香肉丝', '煮鸡蛋'], '肉类');
+  infer(['炒青菜', '包菜', '小番茄', '樱桃番茄', '圣女果', '杏鲍菇', '青椒', '黄瓜', '鹰嘴豆', '罗马生菜'], '蔬菜');
+  infer(['米饭', '徐福烩饭', '鸡蛋灌饼', '水饺', '汤圆', '奶黄包', '芝士面包', '香蕉饼', '玉米'], '主食');
+  infer(['小蓝莓', '香蕉', '西瓜', '牛油果', '榴莲', '菠萝', '百香果'], '水果');
+  infer(['牛奶', '羊奶', '酸奶', '奶酪', '豆浆', '椰奶'], '乳制品');
+  infer(['奇亚籽布丁', '饼干', '薯片', '蛋糕', '鸡蛋卷', '牛轧糖', '冰激凌', '坚果', '威化'], '零食');
+  infer(['美式咖啡', '可乐', '魔芋丝', '提拉米苏', '杨枝甘露'], '通用');
+  assert.equal(categoryOf('未知东西'), '其他');
+  // 兜底：只写名字的按类别惯例份量；写了份量且换得出克重的保留量词克重；量词换不出的（碟）退到惯例份量。营养 = 每 100 g × 克重，两位小数。
+  const pick = ({ category, 份量, 单位, grams, defaultPortion, nutrition }) => ({ category, 份量, 单位, grams, defaultPortion, nutrition });
+  assert.deepEqual(pick(categoryFallback(parseFoods('鲷鱼烧').items[0])), { category: '水产', 份量: 1, 单位: '份', grams: 80, defaultPortion: true, nutrition: { kcal: 80, carb: 0.8, fiber: 0, prot: 13.6, fat: 1.6 } });
+  assert.deepEqual(pick(categoryFallback(parseFoods('奇亚籽布丁 100g').items[0])), { category: '零食', 份量: 100, 单位: 'g', grams: 100, defaultPortion: false, nutrition: { kcal: 450, carb: 60, fiber: 3, prot: 7, fat: 20 } });
+  assert.deepEqual(pick(categoryFallback(parseFoods('牛奶').items[0])), { category: '乳制品', 份量: 200, 单位: 'ml', grams: 200, defaultPortion: true, nutrition: { kcal: 130, carb: 9.6, fiber: 0, prot: 6.6, fat: 7.2 } });
+  assert.deepEqual(pick(categoryFallback(parseFoods('纳豆 2 碟').items[0])), { category: '蔬菜', 份量: 1, 单位: '份', grams: 100, defaultPortion: true, nutrition: { kcal: 30, carb: 4.5, fiber: 1.5, prot: 1.5, fat: 0.3 } });
+  assert.equal(categoryFallback(parseFoods('一根烤肠').items[0]).grams, 100);
+  assert.equal(categoryDefaults[inferCategory('不存在菜')].portion.grams, 100);
+});
+
+test('不丢：任何备注里食物条数（items + 有名字的未解析）不少于明显可识别的食物名数；语气词、营养词、量词、数字标点一个都不算食物', () => {
+  const fixtures = [
+    ['今天吃了鲷鱼烧和一个不存在的菜', 2], ['一根烤肠 一份炒青菜', 2], ['奇亚籽布丁 100g', 1],
+    ['鲷鱼烧', 1], ['纳豆', 1], ['卫龙魔芋丝', 1], ['咖喱鸡腿', 1], ['奥尔良鸡排 杂粮饭，约 600 kcal', 2],
+    ['洋葱青椒黄瓜鸡胸肉杏鲍菇', 5], ['甜玉米鸡蛋酱罗马生菜5只虾仁洋葱青椒黄瓜鸡胸肉杏鲍菇370 kcal蛋白48g碳水26g', 9],
+    ['中午吃了炒菜和米饭，约 600 kcal', 2], ['134g 西红柿。两个煮鸡蛋，两个黄花鱼丸，一杯散养水牛的酸奶，一个甜玉米段', 5],
+    ['明天吃个提拉米苏，再加一杯杨枝甘露', 2], ['最后 2 串烤串 0.5L 牛奶 500kJ 300mg钙', 2], ['喝了杯豆浆', 1],
+    ['418kcal,47.6g蛋白,7.9g脂肪,37.7g碳水,5.85g膳食纤维', 0], ['嗯 啊 大概 ??? 2 个', 0], ['550–650 kcal', 0], ['', 0], [null, 0],
+  ];
+  for (const [note, foods] of fixtures) {
+    const { items, unparsed } = parseFoods(note);
+    const kept = items.length + unparsed.filter((item) => item.名称 && !isNutritionWord(item.名称)).length;
+    assert.ok(kept >= foods, `${note}：保留 ${kept} 项，应不少于 ${foods}`);
+    for (const item of [...items, ...unparsed]) {
+      if (!item.名称) continue;
+      assert.ok(!isNutritionWord(item.名称) && !/^(?:今天|明天|昨天|最后|然后|还有|嗯|啊|呃|了|的|约|左右|吃个|喝杯)$/.test(item.名称), `${note}：「${item.名称}」不是食物`);
+    }
+  }
 });

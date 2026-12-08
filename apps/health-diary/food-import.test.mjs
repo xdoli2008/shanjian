@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { autoNote, describeFoodPlan, detailRow, mealEnergyFields, mealNoteText, planFoods, planPrices, touchedEntries, withDetailRows } from './food-import.mjs';
+import { autoNote, categoryEstimateMethod, describeFoodPlan, detailRow, mealEnergyFields, mealNoteText, pendingEntries, planFoods, planPrices, touchedEntries, withDetailRows } from './food-import.mjs';
 import { isMass } from './food-parse.mjs';
 import { planMeal } from './import-glucose.mjs';
 
@@ -295,4 +295,67 @@ test('12-06 真实备注走完整计划（主人已补齐条目）：只写名�
   assert.match(nattoRow.备注, /原文「纳豆」→ 纳豆，份量按默认值估算，主人未写克数：常吃食物每盒 50 g$/);
   assert.deepEqual(rows('mKonjac').map((row) => [row.食物, row['实际重量（g）'], row['热量录入（kcal）']]), [['卫龙魔芋丝', 100, 50]]);
   assert.match(describeFoodPlan(full, []), /番茄 4 个 ≈ 520 g → 西红柿（精确）/);
+});
+
+// 12-08：主人吃了目录里没有的东西（鲷鱼烧、烤肠、炒青菜、奇亚籽布丁、咖喱鸡腿）。realCatalog 里只有奥尔良鸡排能匹配上。
+const openMeals = [
+  meal('mTai', '加餐', '15:00', '今天吃了鲷鱼烧和一个不存在的菜'),
+  meal('mSausage', '午餐', '12:00', '一根烤肠 一份炒青菜'),
+  meal('mChia', '早餐', '07:30', '奇亚籽布丁 100g'),
+  meal('mMix', '晚餐', '18:30', '奥尔良鸡排 咖喱鸡腿，约 600 kcal'),
+];
+
+test('兜底链：匹配不到常吃食物的也建明细——按类别默认值估营养与份量、不挂条目、估算方式记其他估算、备注写明未收录；名字进待补条目', () => {
+  const planned = planFoods({ meals: openMeals, catalog: realCatalog });
+  const byId = Object.fromEntries(planned.plans.map((plan) => [plan.meal.id, plan]));
+  // 解析/匹配阶段不变：entry 仍是 null、unmatched 仍列名、nutrition 仍为 null；多出一份 fallback（类别 / 份量 / 每 100 g / 营养）。
+  assert.equal(byId.mTai.resolved[0].entry, null);
+  assert.deepEqual(byId.mTai.unmatched, ['鲷鱼烧', '不存在菜']);
+  assert.equal(byId.mTai.resolved[0].nutrition, null);
+  assert.deepEqual([byId.mTai.resolved[0].fallback.category, byId.mTai.resolved[0].fallback.grams, byId.mTai.resolved[0].fallback.nutrition], ['水产', 80, { kcal: 80, carb: 0.8, fiber: 0, prot: 13.6, fat: 1.6 }]);
+  assert.equal(byId.mMix.resolved[0].fallback, null);
+  // 严格模式（默认，旧行为）：只建匹配到的那一条。
+  const strict = withDetailRows(planned, { catalog: realCatalog });
+  assert.deepEqual(strict.details.map((item) => [item.meal.id, item.fields.食物]), [['mMix', '饱饱博士奥尔良鸡排']]);
+  assert.equal(strict.fallback, false);
+  // 兜底模式：7 项全建（6 条兜底 + 1 条匹配）。兜底行：食物写原名、不挂常吃食物、成本留空、估算方式「其他估算」（select 没有「类别默认值」选项）。
+  const full = withDetailRows(planned, { catalog: realCatalog, fallback: true });
+  assert.equal(full.fallback, true);
+  assert.equal(categoryEstimateMethod, '其他估算');
+  const rows = (id) => full.details.filter((item) => item.meal.id === id).map((item) => item.fields);
+  assert.deepEqual(rows('mTai').map((row) => [row.食物, row.实际份量, row.份量单位, row['实际重量（g）'], row['热量录入（kcal）'], row['碳水录入（g）'], row['纤维录入（g）'], row.估算方式, row.常吃食物, row['本次成本（元）'], row.所属餐次]),
+    [['鲷鱼烧', 1, '份', 80, 80, 0.8, 0, ['其他估算'], undefined, undefined, [{ id: 'mTai' }]], ['不存在菜', 1, '个', 150, 45, 6.75, 2.25, ['其他估算'], undefined, undefined, [{ id: 'mTai' }]]]);
+  assert.deepEqual(rows('mSausage').map((row) => [row.食物, row.实际份量, row.份量单位, row['实际重量（g）'], row['热量录入（kcal）']]), [['烤肠', 1, '根', 100, 200], ['炒青菜', 1, '份', 100, 30]]);
+  assert.deepEqual(rows('mChia').map((row) => [row.食物, row.实际份量, row.份量单位, row['实际重量（g）'], row['热量录入（kcal）'], row['碳水录入（g）']]), [['奇亚籽布丁', 100, 'g', 100, 450, 60]]);
+  assert.deepEqual(rows('mMix').map((row) => [row.食物, row['实际重量（g）'], row['热量录入（kcal）'], row.估算方式, row.常吃食物]), [['饱饱博士奥尔良鸡排', 100, 170, ['其他估算'], [{ id: 'recPatty' }]], ['咖喱鸡腿', 80, 160, ['其他估算'], undefined]]);
+  assert.equal(rows('mTai')[0].备注, `${autoNote}（加餐 2026-12-03 15:00）；原文「鲷鱼烧」→ 未收录，按水产默认值估算；待补条目后重跑可校正`);
+  assert.equal(rows('mTai')[1].备注, `${autoNote}（加餐 2026-12-03 15:00）；原文「一个 不存在菜」→ 未收录，按蔬菜默认值估算；待补条目后重跑可校正`);
+  assert.match(rows('mMix')[1].备注, /原文「咖喱鸡腿」→ 未收录，按肉类默认值估算；待补条目后重跑可校正$/);
+  // 匹配到的那条备注与严格模式一字不差。
+  assert.doesNotMatch(rows('mMix')[0].备注, /未收录/);
+  assert.equal(rows('mMix')[0].备注, strict.details[0].fields.备注);
+  // 待补条目：去重、带推断类别、按出现顺序；两种模式算出来一样。
+  const pending = [{ 名称: '鲷鱼烧', category: '水产' }, { 名称: '不存在菜', category: '蔬菜' }, { 名称: '烤肠', category: '肉类' }, { 名称: '炒青菜', category: '蔬菜' }, { 名称: '奇亚籽布丁', category: '零食' }, { 名称: '咖喱鸡腿', category: '肉类' }];
+  assert.deepEqual(pendingEntries(full), pending);
+  assert.deepEqual(pendingEntries(strict), pending);
+  // 餐次备注：兜底模式把「未匹配常吃食物（不自动新建）」那一行改写成「待补条目」，原文照旧；严格模式照旧。
+  assert.deepEqual(full.notes.map((item) => item.fields['豆包原文或备注']), [
+    '血糖仪事件备注（加餐 15:00）：今天吃了鲷鱼烧和一个不存在的菜\n待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：鲷鱼烧、不存在菜',
+    '血糖仪事件备注（午餐 12:00）：一根烤肠 一份炒青菜\n待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：烤肠、炒青菜',
+    '血糖仪事件备注（早餐 07:30）：奇亚籽布丁 100g\n待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：奇亚籽布丁',
+    '血糖仪事件备注（晚餐 18:30）：奥尔良鸡排 咖喱鸡腿，约 600 kcal\n待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：咖喱鸡腿',
+  ]);
+  assert.match(strict.notes[0].fields['豆包原文或备注'], /未匹配常吃食物（不自动新建，待补条目后重跑）：鲷鱼烧、不存在菜$/);
+  // 预览文本：兜底项按要建行的份量与克重显示，每餐一行待补条目，最后汇总一次（导入结束打印的就是这行的内容）。
+  const text = describeFoodPlan(full, []);
+  assert.match(text, /2026-12-03 15:00 加餐：新建 2 条明细\n    鲷鱼烧 1 份 ≈ 80 g → 无条目（鲷鱼烧）（未匹配，按水产默认值）\n    不存在菜 1 个 ≈ 150 g → 无条目（不存在菜）（未匹配，按蔬菜默认值）\n    待补条目（已按类别默认值建明细）：鲷鱼烧、不存在菜/);
+  assert.match(text, /2026-12-03 07:30 早餐：新建 1 条明细\n    奇亚籽布丁 100 g ≈ 100 g → 无条目（奇亚籽布丁）（未匹配，按零食默认值）/);
+  assert.match(text, /待补条目（未收录，已按类别默认值建明细，补条目后重跑可校正）：鲷鱼烧（水产）、不存在菜（蔬菜）、烤肠（肉类）、炒青菜（蔬菜）、奇亚籽布丁（零食）、咖喱鸡腿（肉类）\n餐次备注/);
+  assert.match(describeFoodPlan(strict, []), /待补条目（未收录，未建明细，补条目后重跑）：鲷鱼烧（水产）、不存在菜（蔬菜）、烤肠（肉类）、炒青菜（蔬菜）、奇亚籽布丁（零食）、咖喱鸡腿（肉类）/);
+  // 兜底行没有条目：不查价、不参与校准（默认值是估算，不拿去缩放匹配到的条目）。
+  assert.deepEqual(touchedEntries(full).map((row) => row.食物名称), ['饱饱博士奥尔良鸡排']);
+  assert.equal(byId.mMix.calibration.reason, '备注热量是大致估算，明细不按它缩放');
+  // 幂等：把首次写出的行当作已有自动明细再跑，同「餐次 + 食物 + 重量」的兜底行不重复建。
+  const existing = full.details.map((item, index) => ({ record_id: `recF${index}`, ...item.fields }));
+  assert.deepEqual(withDetailRows(planFoods({ meals: openMeals, catalog: realCatalog, details: existing }), { catalog: realCatalog, fallback: true }).details, []);
 });
