@@ -449,12 +449,18 @@ test('三处旧口径按新规则改（12-08 裁定）：橄榄油归油脂（10
   assert.deepEqual([parseFoods('拿铁 300ml').items[0].重量g, categoryFallback(parseFoods('拿铁 300ml').items[0]).nutrition.kcal, parseFoods('一杯拿铁').items[0].重量g, categoryFallback(parseFoods('一杯拿铁').items[0]).nutrition.kcal], [300, 360, 300, 360]);
 });
 
-test('候选词带原文位置（span，12-09）：连写切出的词首尾相接（热美式|咖啡），空格/标点分开的不相接；位置是去掉营养段、前缀、语气词后的正文坐标系', () => {
+test('候选词带原文位置（span，12-09）：连写切出的词首尾相接（大杯热美式|咖啡），空格/标点分开的不相接；去掉冷热/杯型前缀后整段命中词表的连写不切；位置是正文坐标系', () => {
   const lexicon = catalogLexicon([{ 食物名称: '美式咖啡', 别名: '热美式、冰美式、黑咖啡、美式' }]);
   const spans = (note, options) => parseFoods(note, options).items.map(({ 名称, 原文, span }) => [名称, 原文, span]);
-  // 12-03 加餐：目录里的别名「热美式」把「热美式咖啡210g」切成两个词，前一个的终点就是后一个的起点（3 = 3）——同一段文字被解析了两次。
-  assert.deepEqual(spans('热美式咖啡210g', { lexicon }), [['美式', '热美式', [0, 3]], ['咖啡', '咖啡210g', [3, 5]]]);
-  assert.deepEqual(spans('热美式咖啡 210g', { lexicon }), [['美式', '热美式', [0, 3]], ['咖啡', '咖啡210g', [3, 5]]]);
+  // 12-03 加餐：目录里的别名「热美式」曾把「热美式咖啡210g」切成「热美式」+「咖啡」两段；去掉「热」后整段就是词表里的「美式咖啡」，不切，span 覆盖整段。
+  assert.deepEqual(spans('热美式咖啡210g', { lexicon }), [['美式咖啡', '热美式咖啡210g', [0, 5]]]);
+  assert.deepEqual(spans('热美式咖啡 210g', { lexicon }), [['美式咖啡', '热美式咖啡210g', [0, 5]]]);
+  // 同类：「热拿铁咖啡」「冰美式咖啡」「大杯美式咖啡」也不切；单独写的拿铁、美式咖啡照旧。
+  assert.deepEqual(spans('热拿铁咖啡', { lexicon }), [['拿铁咖啡', '热拿铁咖啡', [0, 5]]]);
+  assert.deepEqual(spans('冰美式咖啡', { lexicon }), [['美式咖啡', '冰美式咖啡', [0, 5]]]);
+  assert.deepEqual(spans('大杯美式咖啡', { lexicon }), [['大杯美式咖啡', '大杯美式咖啡', [0, 6]]]);
+  // 双前缀只剥一层，「大杯热美式咖啡」仍会切：切出的词首尾相接（5 = 5），交给 food-import 按位置合并——位置合并不是白做的。
+  assert.deepEqual(spans('大杯热美式咖啡210g', { lexicon }), [['大杯热美式', '大杯热美式', [0, 5]], ['咖啡', '咖啡210g', [5, 7]]]);
   // 空格、逗号分开的两个「鸡蛋」不相接（2 ≠ 5、2 ≠ 3）：是写了两遍，不是一段文字读了两遍。
   assert.deepEqual(spans('两个鸡蛋 鸡蛋100g'), [['鸡蛋', '两个 鸡蛋', [2, 4]], ['鸡蛋', '鸡蛋100g', [5, 7]]]);
   assert.deepEqual(spans('鸡蛋，鸡蛋'), [['鸡蛋', '鸡蛋', [0, 2]], ['鸡蛋', '鸡蛋', [3, 5]]]);

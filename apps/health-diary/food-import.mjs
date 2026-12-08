@@ -29,7 +29,8 @@ const compact = (row) => Object.fromEntries(Object.entries(row).filter(([, value
 const number = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
 const detailKey = (row) => `${row['食物']}|${row['实际重量（g）']}`;
 const isAuto = (row) => String(row['备注'] ?? '').startsWith(autoNote);
-// 兜底行：本管线自动建、没挂常吃食物的明细。重跑时按原名（忽略首尾标点、空白与「了/的」）认领，就地更新而不是另建一行。
+// 兜底行：本管线自动建、没挂常吃食物的明细。重跑时按原名（忽略首尾标点、空白与「了/的」）认领，就地更新而不是另建一行；
+// 目录词表变了、同一段文字解析成别的名字时（旧行写的是「美式咖啡」、这次解析成「咖啡」）再按匹配到的条目名认一次（withDetailRows）。
 const isFallbackRow = (row) => isAuto(row) && !row['常吃食物']?.length;
 const sameValue = (left, right) => left != null && right != null && (typeof left === 'number' || typeof right === 'number') ? Number(left) === Number(right) : JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 // 就地更新只写有变化的字段；新行没有而旧行有值的（条目缺纤维数据）写 null 清掉。所属餐次不变，不比也不写。没变化返回 null。
@@ -224,8 +225,10 @@ export function withDetailRows(food, { catalog, preview = false, fallback = fals
         : detailRow({ ...item, 份量: estimate.份量, 单位: estimate.单位, grams: estimate.grams, nutrition: estimate.nutrition }, plan.meal, { 食物名称: item.名称 });
       // 上次按兜底建的行就地更新：补了条目的改成条目的营养、成本、估算方式与备注；仍是兜底但估算变了的也改这一行。字段没变就不写。
       // 同名兜底行可能不止一条（同一餐写了两遍、重量不同）：优先认领重量相同的那条，没有就取第一条；认领过的不再给后面同名项用。
+      // 认领按原名；词表变了之后同一段文字可能解析成别的名字，再按这次匹配到的条目名认一次。
       const name = normalizeName(item.名称);
-      const candidates = adoptable.filter((stale) => normalizeName(stale['食物']) === name);
+      const entryName = entry ? normalizeName(entry['食物名称']) : null;
+      const candidates = adoptable.filter((stale) => normalizeName(stale['食物']) === name || normalizeName(stale['食物']) === entryName);
       const stale = candidates.find((candidate) => sameValue(candidate['实际重量（g）'], row['实际重量（g）'])) ?? candidates[0];
       if (stale) {
         adoptable = adoptable.filter((other) => other !== stale);
