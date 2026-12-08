@@ -359,3 +359,79 @@ test('兜底链：匹配不到常吃食物的也建明细——按类别默认�
   const existing = full.details.map((item, index) => ({ record_id: `recF${index}`, ...item.fields }));
   assert.deepEqual(withDetailRows(planFoods({ meals: openMeals, catalog: realCatalog, details: existing }), { catalog: realCatalog, fallback: true }).details, []);
 });
+
+test('饮品未收录时按饮品默认值建明细：原文写了 210 g 按 210 g（42 kcal），只写名字按 300 ml（60 kcal），「一杯」按量词表的饮品杯 250 g（50 kcal）', () => {
+  const planned = planFoods({ meals: [meal('mAmericano', '加餐', '10:20', '美式咖啡 210g'), meal('mLatte', '加餐', '15:00', '拿铁'), meal('mCup', '加餐', '16:00', '一杯美式咖啡')], catalog: realCatalog });
+  const full = withDetailRows(planned, { catalog: realCatalog, fallback: true });
+  assert.deepEqual(full.details.map((item) => [item.fields.食物, item.fields.实际份量, item.fields.份量单位, item.fields['实际重量（g）'], item.fields['热量录入（kcal）'], item.fields['碳水录入（g）'], item.fields.估算方式, item.fields.常吃食物]),
+    [['美式咖啡', 210, 'g', 210, 42, 8.4, ['其他估算'], undefined], ['拿铁', 300, 'ml', 300, 60, 12, ['其他估算'], undefined], ['美式咖啡', 1, '杯', 250, 50, 10, ['其他估算'], undefined]]);
+  assert.match(full.details[0].fields.备注, /原文「美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正$/);
+  assert.deepEqual(pendingEntries(full), [{ 名称: '美式咖啡', category: '饮品' }, { 名称: '拿铁', category: '饮品' }]);
+  assert.match(describeFoodPlan(full, []), /美式咖啡 210 g ≈ 210 g → 无条目（美式咖啡）（未匹配，按饮品默认值）/);
+});
+
+// 12-09：主人补了条目后重跑。上次按兜底建的行（食物 = 原名、没挂条目）必须就地更新，不能在旁边再建一行。
+const sauce = { record_id: 'recSauce', 食物名称: '鸡蛋酱', 别名: null, 每份单位: 'g', '每份重量（g）': 1, '最近购入价（元）': 10, '包装净重（g）': 200, '每100g能量（kcal）': 200, '每100g蛋白质（g）': 5, '每100g脂肪（g）': 15, '每100g碳水（g）': 12, '每100g膳食纤维（g）': 2, 营养资料来源: '包装营养成分表' };
+const sauceNote = '鸡蛋酱 30g 杂粮饭 100g';
+
+test('补条目后重跑：上次的兜底行就地更新（挂条目、营养与成本按条目、估算方式与备注改回正常文本），不新建第二行；餐次备注的「待补条目」行随之消失；再跑幂等', () => {
+  const first = withDetailRows(planFoods({ meals: [meal('mSauce', '早餐', '07:30', sauceNote)], catalog: realCatalog }), { catalog: realCatalog, fallback: true });
+  // 第一次：鸡蛋酱没有条目，按调味/酱料默认值建兜底行（30 g，45 kcal，不挂条目）；杂粮饭匹配到条目。
+  assert.deepEqual(first.details.map((item) => [item.fields.食物, item.fields['实际重量（g）'], item.fields['热量录入（kcal）'], item.fields.常吃食物, item.fields.估算方式]), [['鸡蛋酱', 30, 45, undefined, ['其他估算']], ['杂粮饭', 100, 151.5, [{ id: 'recRice' }], ['其他估算']]]);
+  assert.deepEqual(first.updates, []);
+  const table = first.details.map((item, index) => ({ record_id: `recDetail${index}`, ...item.fields }));
+  const firstNote = first.notes[0].fields['豆包原文或备注'];
+  assert.match(firstNote, /待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：鸡蛋酱$/);
+  // 主人补了「鸡蛋酱」条目后重跑：同一行（recDetail0）被就地更新——挂上条目、营养/成本按条目重算、估算方式按条目来源、备注改回正常文本；只写有变化的字段。
+  const stocked = [...realCatalog, sauce];
+  const rerun = withDetailRows(planFoods({ meals: [meal('mSauce', '早餐', '07:30', sauceNote, firstNote)], catalog: stocked, details: table }), { catalog: stocked, fallback: true });
+  assert.deepEqual(rerun.details, []);
+  assert.equal(rerun.updates.length, 1);
+  const [update] = rerun.updates;
+  assert.equal(update.id, 'recDetail0');
+  // 营养：条目每 100 g × 30 g → 60 kcal / 碳水 3.6 / 纤维 0.6；成本 10 元 × 30 / 200 = 1.5；估算方式按条目「包装营养成分表」记包装标签。
+  assert.deepEqual(update.fields, {
+    常吃食物: [{ id: 'recSauce' }], '热量录入（kcal）': 60, '碳水录入（g）': 3.6, '纤维录入（g）': 0.6, '本次成本（元）': 1.5, 估算方式: ['包装标签'],
+    备注: `${autoNote}（早餐 2026-12-03 07:30）；原文「鸡蛋酱30g」→ 鸡蛋酱，称重`,
+  });
+  // 套用更新后表里还是那 2 行：鸡蛋酱那一行已挂条目、营养来自条目；杂粮饭那一行原样。
+  const after = table.map((row) => row.record_id === update.id ? { ...row, ...update.fields } : row);
+  assert.equal(after.length, 2);
+  assert.deepEqual(after[0], { record_id: 'recDetail0', 食物: '鸡蛋酱', 所属餐次: [{ id: 'mSauce' }], 常吃食物: [{ id: 'recSauce' }], 实际份量: 30, 份量单位: 'g', '实际重量（g）': 30, '热量录入（kcal）': 60, '碳水录入（g）': 3.6, '纤维录入（g）': 0.6, '本次成本（元）': 1.5, 估算方式: ['包装标签'], 备注: `${autoNote}（早餐 2026-12-03 07:30）；原文「鸡蛋酱30g」→ 鸡蛋酱，称重` });
+  assert.deepEqual(after[1], table[1]);
+  // 餐次备注：旧的「待补条目」行去掉，原文保留；待补条目清单为空；新条目进查价范围；预览写明就地更新。
+  assert.deepEqual(rerun.notes.map((item) => item.fields['豆包原文或备注']), ['血糖仪事件备注（早餐 07:30）：鸡蛋酱 30g 杂粮饭 100g']);
+  assert.deepEqual([pendingEntries(rerun), touchedEntries(rerun).map((row) => row.食物名称)], [[], ['鸡蛋酱', '杂粮饭']]);
+  assert.match(describeFoodPlan(rerun, []), /2026-12-03 07:30 早餐：新建 0 条明细、就地更新 1 条兜底明细\n    鸡蛋酱 30 g ≈ 30 g → 鸡蛋酱（精确）/);
+  // 第三次重跑（表里已是更新后的行）：不新建、不更新、不改备注——幂等。
+  const again = withDetailRows(planFoods({ meals: [meal('mSauce', '早餐', '07:30', sauceNote, '血糖仪事件备注（早餐 07:30）：鸡蛋酱 30g 杂粮饭 100g')], catalog: stocked, details: after }), { catalog: stocked, fallback: true });
+  assert.deepEqual([again.details, again.updates, again.notes], [[], [], []]);
+  // 同一餐同名两条兜底行、重量不同（「鸡蛋酱 30g 鸡蛋酱 20g」）：各认领重量相同的那条，两条都就地更新，不留兜底行也不新建。
+  const twice = withDetailRows(planFoods({ meals: [meal('mTwice', '午餐', '12:00', '鸡蛋酱 30g 鸡蛋酱 20g')], catalog: realCatalog }), { catalog: realCatalog, fallback: true });
+  const table2 = twice.details.map((item, index) => ({ record_id: `recT${index}`, ...item.fields }));
+  assert.deepEqual(table2.map((row) => [row.食物, row['实际重量（g）'], row['热量录入（kcal）']]), [['鸡蛋酱', 30, 45], ['鸡蛋酱', 20, 30]]);
+  const rerun2 = withDetailRows(planFoods({ meals: [meal('mTwice', '午餐', '12:00', '鸡蛋酱 30g 鸡蛋酱 20g')], catalog: stocked, details: table2 }), { catalog: stocked, fallback: true });
+  assert.deepEqual([rerun2.details, rerun2.updates.map((item) => [item.id, item.fields.常吃食物, item.fields['热量录入（kcal）'], item.fields['实际重量（g）']])], [[], [['recT0', [{ id: 'recSauce' }], 60, undefined], ['recT1', [{ id: 'recSauce' }], 40, undefined]]]);
+  // 备注写「魔芋丝」、条目叫「卫龙魔芋丝」（别名魔芋丝）：按原名认领兜底行，食物改成条目名；条目没有的碳水/纤维写 null 清掉。
+  const konjac = { record_id: 'recKonjac2', 食物名称: '卫龙魔芋丝', 别名: '魔芋丝', 每份单位: 'g', '每份重量（g）': 1, '每100g能量（kcal）': 50 };
+  const konjacStale = { record_id: 'recK0', 食物: '魔芋丝', 所属餐次: [{ id: 'mKonjac2' }], 实际份量: 300, 份量单位: 'ml', '实际重量（g）': 300, '热量录入（kcal）': 60, '碳水录入（g）': 12, '纤维录入（g）': 0, 估算方式: ['其他估算'], 备注: `${autoNote}（晚餐 2026-12-03 19:00）；原文「魔芋丝」→ 未收录，按饮品默认值估算；待补条目后重跑可校正` };
+  const konjacRerun = withDetailRows(planFoods({ meals: [meal('mKonjac2', '晚餐', '19:00', '魔芋丝')], catalog: [...realCatalog, konjac], details: [konjacStale] }), { catalog: [...realCatalog, konjac], fallback: true });
+  assert.deepEqual([konjacRerun.details.length, konjacRerun.updates.map((item) => item.id)], [0, ['recK0']]);
+  assert.deepEqual(konjacRerun.updates[0].fields, { 食物: '卫龙魔芋丝', 常吃食物: [{ id: 'recKonjac2' }], 实际份量: 1, 份量单位: '份', '实际重量（g）': 100, '热量录入（kcal）': 50, '碳水录入（g）': null, '纤维录入（g）': null, 备注: `${autoNote}（晚餐 2026-12-03 19:00）；原文「魔芋丝」→ 卫龙魔芋丝，份量按默认值估算，主人未写克数：默认每份 100 g：通用兜底：一份按 100 g` });
+});
+
+test('兜底行的估算变了（类别默认值改了，如咖啡从通用改成饮品）重跑同样就地更新这一行，不另建一行；字段没变就不写', () => {
+  // 上次按通用（120 kcal/100 g）建的行：210 g → 252 kcal，没挂条目。
+  const stale = { record_id: 'recCoffee', 食物: '美式咖啡', 所属餐次: [{ id: 'mCoffee' }], 实际份量: 210, 份量单位: 'g', '实际重量（g）': 210, '热量录入（kcal）': 252, '碳水录入（g）': 25.2, '纤维录入（g）': 2.1, 估算方式: ['其他估算'], 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「热美式咖啡210g」→ 未收录，按通用默认值估算；待补条目后重跑可校正` };
+  const coffee = meal('mCoffee', '加餐', '10:20', '热美式咖啡 210g');
+  const rerun = withDetailRows(planFoods({ meals: [coffee], catalog: realCatalog, details: [stale] }), { catalog: realCatalog, fallback: true });
+  assert.deepEqual(rerun.details, []);
+  assert.equal(rerun.updates.length, 1);
+  assert.equal(rerun.updates[0].id, 'recCoffee');
+  // 只写变化的字段：热量 42 / 碳水 8.4 / 纤维 0、备注改成饮品；重量、份量、估算方式没变不写。
+  assert.deepEqual(rerun.updates[0].fields, { '热量录入（kcal）': 42, '碳水录入（g）': 8.4, '纤维录入（g）': 0, 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「热美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正` });
+  // 把更新套回去再跑：表里仍是那 1 行，一字不差，不再写。
+  const after = { ...stale, ...rerun.updates[0].fields };
+  const again = withDetailRows(planFoods({ meals: [coffee], catalog: realCatalog, details: [after] }), { catalog: realCatalog, fallback: true });
+  assert.deepEqual([again.details, again.updates], [[], []]);
+});

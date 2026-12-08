@@ -5,9 +5,11 @@
 // 幂等：餐次已有手工明细就整餐跳过（不改备注）；只有本管线自动建的明细时按「餐次 + 食物 + 重量」键补缺。
 // 只写名字没写份量的（主人不再逐项称重）：按常吃食物的一个单位估（一段/一盒/一份），明细备注写明是默认估算。
 // 2026-12-08 起匹配不到常吃食物的不再只列名：按类别默认值（food-parse 的 categoryDefaults）估营养与份量照样建明细，名字进待补条目，
-// 补条目后重跑可校正——铁律：任何食物候选都不丢。旧行为保留为严格模式（withDetailRows 不传 fallback），只建匹配到的行。
+// 补条目后重跑就地校正——铁律：任何食物候选都不丢。旧行为保留为严格模式（withDetailRows 不传 fallback），只建匹配到的行。
+// 重跑时上次按兜底建的行（同餐次、同原名、自动建且没挂常吃食物）就地 update：补了条目的改成条目的营养、成本、估算方式与备注，
+// 仍是兜底但估算变了的（类别默认值改了）也改这一行；不另建第二行，字段没变就不写（幂等）。
 import { createRecords, records, recordsByIds, updateRecords } from './feishu.mjs';
-import { catalogLexicon, categoryFallback, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, parseFoods, resolveGrams } from './food-parse.mjs';
+import { catalogLexicon, categoryFallback, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, normalizeName, parseFoods, resolveGrams } from './food-parse.mjs';
 import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, priceChannel, priceRecordFields, xinfadiQuote } from './food-prices.mjs';
 import { portionCost } from './public/pricing.mjs';
 
@@ -25,6 +27,16 @@ const compact = (row) => Object.fromEntries(Object.entries(row).filter(([, value
 const number = (value) => typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
 const detailKey = (row) => `${row['食物']}|${row['实际重量（g）']}`;
 const isAuto = (row) => String(row['备注'] ?? '').startsWith(autoNote);
+// 兜底行：本管线自动建、没挂常吃食物的明细。重跑时按原名（忽略首尾标点、空白与「了/的」）认领，就地更新而不是另建一行。
+const isFallbackRow = (row) => isAuto(row) && !row['常吃食物']?.length;
+const sameValue = (left, right) => left != null && right != null && (typeof left === 'number' || typeof right === 'number') ? Number(left) === Number(right) : JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+// 就地更新只写有变化的字段；新行没有而旧行有值的（条目缺纤维数据）写 null 清掉。所属餐次不变，不比也不写。没变化返回 null。
+const changedFields = (stale, row) => {
+  const fields = {};
+  for (const [field, value] of Object.entries(row)) if (field !== '所属餐次' && !sameValue(stale[field], value)) fields[field] = value;
+  for (const field of detailFields) if (field !== '所属餐次' && !(field in row) && stale[field] != null) fields[field] = null;
+  return Object.keys(fields).length ? fields : null;
+};
 // 餐次记录里整餐热量的一组字段。热量（kcal） 是飞书公式，只要 整餐热量录入 有数就优先用它，否则按明细求和。
 export const energyField = '整餐热量录入（kcal）';
 export const energyKeys = [energyField, '热量来源', '热量区间下限（kcal）', '热量区间上限（kcal）'];
@@ -118,8 +130,9 @@ export function detailRow(item, meal, entry) {
   });
 }
 
-// 备注写回餐次：原文整段保留，解析不出来的部分、没匹配到条目的食物各单独一行；已有原文就不重复写，只补缺的行。
-// 兜底模式下未收录的已建明细，那一行改写成「待补条目」；严格模式仍写「不自动新建」。
+// 备注写回餐次：原文整段保留，解析不出来的部分、没匹配到条目的食物各单独一行；已有原文就不重复写。
+// 本管线写的状态行（未解析 / 未匹配 / 待补条目）每次按当前计划重写、不累积：补了条目重跑后，旧的「待补条目」行随之消失。
+// 兜底模式下未收录的已建明细，那一行写「待补条目」；严格模式仍写「不自动新建」。
 export function mealNoteText(existing, meal, unparsed, unmatched = [], { fallback = false } = {}) {
   const text = String(existing ?? '').trim();
   const header = `血糖仪事件备注（${meal.slot} ${meal.time}）：${meal.note}`;
@@ -127,22 +140,24 @@ export function mealNoteText(existing, meal, unparsed, unmatched = [], { fallbac
   const missing = !unmatched.length ? null : fallback
     ? `待补条目（未收录，已按类别默认值建明细；补条目后重跑可校正）：${unmatched.join('、')}`
     : `未匹配常吃食物（不自动新建，待补条目后重跑）：${unmatched.join('、')}`;
-  const lines = text ? text.split('\n') : [];
+  const lines = text ? text.split('\n').filter((line) => !/^(?:未解析（份量未知或量词无法换算）|待补条目（|未匹配常吃食物（)/.test(line)) : [];
   if (!text.includes(meal.note)) lines.push(header);
   for (const line of [unknown, missing]) if (line && !lines.includes(line)) lines.push(line);
   return lines.join('\n');
 }
 
 // 整个导入的食物计划。meals 是 import-glucose 的餐次计划项：{ id, key, date, slot, time, note, existingNote }。
-// details 是这些餐次已有的食物明细；有手工明细的餐次 skip（不建、不改备注），只有自动明细的按「餐次 + 食物 + 重量」键补缺。
+// details 是这些餐次已有的食物明细；有手工明细的餐次 skip（不建、不改备注），只有自动明细的按「餐次 + 食物 + 重量」键补缺，
+// 其中的兜底行按出现顺序记入 adoptable，供 withDetailRows 就地更新。
 export function planFoods({ meals, catalog, details = [] }) {
   const plans = meals.filter((meal) => meal.note?.trim() && meal.id).map((meal) => {
     const mine = details.filter((row) => row['所属餐次']?.some((link) => link.id === meal.id));
     const manual = mine.filter((row) => !isAuto(row)).length;
     const plan = planMealFoods(meal, { catalog });
-    return { ...plan, existing: mine.length, skip: manual ? `已有 ${mine.length} 条手工明细` : null, autoKeys: new Set(mine.filter(isAuto).map(detailKey)) };
+    return { ...plan, existing: mine.length, skip: manual ? `已有 ${mine.length} 条手工明细` : null, autoKeys: new Set(mine.filter(isAuto).map(detailKey)),
+      adoptable: mine.filter((row) => isFallbackRow(row) && row.record_id) };
   });
-  return { plans, details: [], notes: [] };
+  return { plans, details: [], updates: [], notes: [] };
 }
 
 // 待补条目：这次导入里没匹配到常吃食物的名字（去重，带推断类别），补条目后重跑可校正。
@@ -155,32 +170,43 @@ export const pendingText = (pending) => pending.map((item) => `${item.名称}（
 
 // 补全要写的明细与餐次备注；preview（dry-run）时匹配到的条目没有 record_id 也照算，只用来数数和打印。
 // fallback 模式下未收录的也建行（按类别默认值，不挂常吃食物）；严格模式（默认）只建匹配到的，未收录的只列名。
+// 每项先找上次按兜底建的行（同餐次、同原名）：找到就地更新（updates，只写有变化的字段），不再新建；找不到才按「餐次 + 食物 + 重量」键补缺。
 export function withDetailRows(food, { catalog, preview = false, fallback = false } = {}) {
   const details = [];
+  const updates = [];
   const notes = [];
   for (const plan of food.plans) {
     if (plan.skip) continue;
+    let adoptable = plan.adoptable;
+    const planned = new Set();
     for (const item of plan.resolved) {
       const entry = item.entry;
-      if (!entry) {
-        if (!fallback || !item.fallback) continue;
-        const estimate = item.fallback;
-        const row = detailRow({ ...item, 份量: estimate.份量, 单位: estimate.单位, grams: estimate.grams, nutrition: estimate.nutrition }, plan.meal, { 食物名称: item.名称 });
-        const key = `${plan.meal.id}|${detailKey(row)}`;
-        if (plan.autoKeys.has(detailKey(row)) || details.some((other) => other.key === key)) continue;
-        details.push({ key, meal: plan.meal, fields: row });
+      const estimate = entry ? null : item.fallback;
+      if (!entry && (!fallback || !estimate)) continue;
+      const row = entry ? detailRow(item, plan.meal, entry)
+        : detailRow({ ...item, 份量: estimate.份量, 单位: estimate.单位, grams: estimate.grams, nutrition: estimate.nutrition }, plan.meal, { 食物名称: item.名称 });
+      // 上次按兜底建的行就地更新：补了条目的改成条目的营养、成本、估算方式与备注；仍是兜底但估算变了的也改这一行。字段没变就不写。
+      // 同名兜底行可能不止一条（同一餐写了两遍、重量不同）：优先认领重量相同的那条，没有就取第一条；认领过的不再给后面同名项用。
+      const name = normalizeName(item.名称);
+      const candidates = adoptable.filter((stale) => normalizeName(stale['食物']) === name);
+      const stale = candidates.find((candidate) => sameValue(candidate['实际重量（g）'], row['实际重量（g）'])) ?? candidates[0];
+      if (stale) {
+        adoptable = adoptable.filter((other) => other !== stale);
+        if (entry && !preview && !entry.record_id) continue;
+        planned.add(detailKey(row));
+        const fields = changedFields(stale, row);
+        if (fields) updates.push({ id: stale.record_id, meal: plan.meal, fields });
         continue;
       }
-      if (!preview && !entry.record_id) continue;
-      const row = detailRow(item, plan.meal, entry);
-      const key = `${plan.meal.id}|${detailKey(row)}`;
-      if (plan.autoKeys.has(detailKey(row)) || details.some((other) => other.key === key)) continue;
-      details.push({ key, meal: plan.meal, fields: row });
+      if (entry && !preview && !entry.record_id) continue;
+      if (plan.autoKeys.has(detailKey(row)) || planned.has(detailKey(row))) continue;
+      planned.add(detailKey(row));
+      details.push({ key: `${plan.meal.id}|${detailKey(row)}`, meal: plan.meal, fields: row });
     }
     const note = mealNoteText(plan.meal.existingNote, plan.meal, plan.unparsed, plan.unmatched, { fallback });
     if (note !== String(plan.meal.existingNote ?? '').trim()) notes.push({ meal: plan.meal, fields: { [noteField]: note } });
   }
-  return { ...food, details, notes, fallback };
+  return { ...food, details, updates, notes, fallback };
 }
 
 // 价格补全计划：只查需要北京价的条目（没价、或现有行情来自外地），主人购入价与已有北京价的条目不动。
@@ -216,7 +242,7 @@ export async function readFoodContext(mealIds) {
   return { catalog, priceRows, details };
 }
 
-// 执行：重新读一遍目录与明细 → 写明细 → 回写餐次备注 → 写价格记录与最近购入价。常吃食物不自动新建：匹配不到的按类别默认值建明细、列入待补条目，等主人补条目后重跑。
+// 执行：重新读一遍目录与明细 → 就地校正兜底行 → 写明细 → 回写餐次备注 → 写价格记录与最近购入价。常吃食物不自动新建：匹配不到的按类别默认值建明细、列入待补条目，等主人补条目后重跑就地校正。
 export async function applyFoods({ meals }, { price = true, fetchImpl, log = () => {} } = {}) {
   const fresh = await readFoodContext(meals.map((meal) => meal.id).filter(Boolean));
   const notesNow = new Map((await recordsByIds('餐次记录', meals.map((meal) => meal.id).filter(Boolean), [noteField])).map((row) => [row.record_id, row[noteField]]));
@@ -224,7 +250,8 @@ export async function applyFoods({ meals }, { price = true, fetchImpl, log = () 
   const pending = pendingEntries(food);
   log(`待补条目（未收录，按类别默认值建明细）：${pending.length ? pendingText(pending) : '无'}`);
   const planned = withDetailRows(food, { catalog: fresh.catalog, fallback: true });
-  const details = planned.details;
+  const { details, updates } = planned;
+  if (updates.length) await updateRecords('食物明细', Object.fromEntries(updates.map((item) => [item.id, item.fields])));
   const detailIds = details.length ? await createRecords('食物明细', details.map((item) => item.fields)) : [];
   details.forEach((item, index) => { item.id = detailIds[index]; });
   const noteUpdates = Object.fromEntries(planned.notes.map((item) => [item.meal.id, item.fields]));
@@ -243,7 +270,7 @@ export function describeFoodPlan(food, prices) {
   const lines = ['食物明细（事件备注自动解析）：'];
   for (const plan of food.plans) {
     const meal = plan.meal;
-    lines.push(`  ${meal.key} ${meal.slot}：${plan.skip ? `${plan.skip}，不重复建` : `新建 ${food.details.filter((item) => item.meal === meal).length} 条明细`}`);
+    lines.push(`  ${meal.key} ${meal.slot}：${plan.skip ? `${plan.skip}，不重复建` : `新建 ${food.details.filter((item) => item.meal === meal).length} 条明细${food.updates?.some((item) => item.meal === meal) ? `、就地更新 ${food.updates.filter((item) => item.meal === meal).length} 条兜底明细` : ''}`}`);
     for (const item of plan.resolved) {
       // 兜底模式按要建行的份量与克重显示；严格模式显示解析层的。
       const estimate = food.fallback && item.fallback ? item.fallback : null;

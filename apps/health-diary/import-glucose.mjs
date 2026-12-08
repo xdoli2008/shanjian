@@ -557,12 +557,12 @@ async function main() {
     console.log(`已完成：每日总览 更新 ${s.dayUpdates}/新建 ${s.dayCreates}，餐次记录 更新 ${s.mealUpdates}/新建 ${s.mealCreates}，血糖报告 1，时段达标 更新 ${s.slotUpdates}/新建 ${s.slotCreates}，附件 ${result.uploaded.length} 个${result.uploaded.length ? `（${result.uploaded.join('、')}）` : ''}。`);
     if (result.removed?.length || result.kept?.length) console.log(`重复餐次行：已删除空行 ${result.removed?.length ?? 0} 条${result.removed?.length ? `（${result.removed.join('、')}）` : ''}${result.kept?.length ? `；${result.kept.join('、')} 挂有食物明细未删除，请人工合并` : ''}。`);
     if (result.foods) {
-      const { details, notes, prices } = result.foods;
+      const { details, updates, notes, prices } = result.foods;
       const pending = pendingEntries(result.foods);
       const written = prices.filter((item) => item.status === '写入');
       const missing = prices.filter((item) => /^(查不到|无查价渠道)/.test(item.status)).map((item) => item.entry['食物名称']);
-      // 待补条目在导入结束时打印：没收录的食物名与推断类别——这些已按类别默认值建了明细，补条目后重跑可校正。
-      console.log(`食物明细：食物明细新建 ${details.length} 条、餐次备注补写 ${notes.length} 餐、待补条目 ${pending.length} 项${pending.length ? `（${pendingText(pending)}，未收录，已按类别默认值建明细，补条目后重跑可校正）` : ''}；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
+      // 待补条目在导入结束时打印：没收录的食物名与推断类别——这些已按类别默认值建了明细，补条目后重跑就地校正（updates）。
+      console.log(`食物明细：食物明细新建 ${details.length} 条${updates.length ? `、就地更新兜底明细 ${updates.length} 条` : ''}、餐次备注补写 ${notes.length} 餐、待补条目 ${pending.length} 项${pending.length ? `（${pendingText(pending)}，未收录，已按类别默认值建明细，补条目后重跑可校正）` : ''}；价格：写入 ${written.length} 条（${written.map((item) => `${item.entry['食物名称']} ${item.catalog['最近购入价（元）']}`).join('、') || '无'}），查不到/留空 ${missing.length} 项${missing.length ? `（${missing.join('、')}）` : ''}。`);
     }
   } catch (error) {
     if (lock) console.error(`进度文件：${progressPath}（重跑同一文件会接着做）。`);
