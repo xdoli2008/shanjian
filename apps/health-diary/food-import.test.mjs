@@ -478,8 +478,8 @@ test('同一餐里同一种食物只保留一条（12-09 验收）：连写切�
   assert.deepEqual(pendingEntries(full).map((item) => item.名称), ['米饭', '鸡蛋酱']);
 });
 
-test('认领兜底行也按匹配到的条目名（12-09）：旧行写的是「美式咖啡」、这次解析成「咖啡」（都匹配到美式咖啡），就地更新那一行而不是跳过', () => {
-  const americano = { record_id: 'recCoffee', 食物名称: '美式咖啡', 别名: '热美式、冰美式、黑咖啡、美式', 每份单位: 'g', '每份重量（g）': 1, '每100g能量（kcal）': 1, '每100g碳水（g）': 0 };
+test('认领兜底行也按匹配到的条目名（12-09）：旧行写的是「美式咖啡」、这次解析成「咖啡」（都匹配到美式咖啡），就地更新那一行而不是跳过；营养、成本、估算方式、备注全部按条目重算', () => {
+  const americano = { record_id: 'recCoffee', 食物名称: '美式咖啡', 别名: '热美式、冰美式、黑咖啡、美式', 每份单位: 'g', '每份重量（g）': 1, '最近购入价（元）': 30, '包装净重（g）': 1000, '每100g能量（kcal）': 1, '每100g碳水（g）': 0, 营养资料来源: '包装营养成分表' };
   const catalog = [...realCatalog, americano];
   // 上次按兜底建的行：食物写原名「美式咖啡」，210 g，饮品默认值 42 kcal，没挂条目。
   const stale = { record_id: 'recCoffee', 食物: '美式咖啡', 所属餐次: [{ id: 'mAdopt' }], 实际份量: 210, 份量单位: 'g', '实际重量（g）': 210, '热量录入（kcal）': 42, '碳水录入（g）': 8.4, '纤维录入（g）': 0, 估算方式: ['其他估算'], 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「热美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正` };
@@ -488,9 +488,10 @@ test('认领兜底行也按匹配到的条目名（12-09）：旧行写的是「
   const rerun = withDetailRows(planFoods({ meals: [meal('mAdopt', '加餐', '10:20', '咖啡 210g', firstNote)], catalog, details: [stale] }), { catalog, fallback: true });
   assert.deepEqual(rerun.details, []);
   assert.deepEqual(rerun.updates.map((item) => item.id), ['recCoffee']);
-  // 挂上条目、营养按条目（210 × 1 kcal/100 g）、备注改回正常文本；重量/份量/估算方式没变不写；条目没有的纤维写 null 清掉。
-  assert.deepEqual(rerun.updates[0].fields, { 常吃食物: [{ id: 'recCoffee' }], '热量录入（kcal）': 2.1, '碳水录入（g）': 0, '纤维录入（g）': null, 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「咖啡210g」→ 美式咖啡，称重` });
-  assert.deepEqual([rerun.notes.map((item) => item.fields['豆包原文或备注']), pendingEntries(rerun)], [['血糖仪事件备注（加餐 10:20）：咖啡 210g'], []]);
+  // 挂上条目后营养、成本、估算方式、备注全部按条目重算：210 × 1 kcal/100 g = 2.1、碳水 0；成本 30 元 × 210 / 1000 g = 6.3；估算方式按条目来源记包装标签；
+  // 条目没有的纤维写 null 清掉；重量/份量没变不写。条目随之进入查价范围。
+  assert.deepEqual(rerun.updates[0].fields, { 常吃食物: [{ id: 'recCoffee' }], '热量录入（kcal）': 2.1, '碳水录入（g）': 0, '纤维录入（g）': null, '本次成本（元）': 6.3, 估算方式: ['包装标签'], 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「咖啡210g」→ 美式咖啡，称重` });
+  assert.deepEqual([rerun.notes.map((item) => item.fields['豆包原文或备注']), pendingEntries(rerun), touchedEntries(rerun).map((row) => row.食物名称)], [['血糖仪事件备注（加餐 10:20）：咖啡 210g'], [], ['美式咖啡']]);
   // 套用更新再跑：那一行已挂条目、键「美式咖啡|210」已在，不新建、不更新、不改备注——幂等。
   const after = { ...stale, ...rerun.updates[0].fields };
   const again = withDetailRows(planFoods({ meals: [meal('mAdopt', '加餐', '10:20', '咖啡 210g', '血糖仪事件备注（加餐 10:20）：咖啡 210g')], catalog, details: [after] }), { catalog, fallback: true });
