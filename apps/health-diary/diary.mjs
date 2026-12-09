@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRecords, records, updateRecord, workbook } from './feishu.mjs';
 import { glucoseStats, mergedSamples } from './glucose.mjs';
-import { portionCost, servingsUsed } from './public/pricing.mjs';
+import { portionCost, servingsUsed } from './pricing.mjs';
 
 export const mealTypes = ['早餐', '午餐', '晚餐', '加餐'];
 export const purchaseCategories = ['食材', '主食', '零食', '饮料', '药品', '其他'];

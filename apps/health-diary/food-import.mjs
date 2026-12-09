@@ -13,7 +13,7 @@
 import { createRecords, records, recordsByIds, updateRecords } from './feishu.mjs';
 import { catalogLexicon, categoryFallback, extractNutrition, genericUnits, isCount, isNutritionWord, matchFood, normalizeName, parseFoods, resolveGrams } from './food-parse.mjs';
 import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, priceChannel, priceRecordFields, xinfadiQuote } from './food-prices.mjs';
-import { portionCost } from './public/pricing.mjs';
+import { portionCost } from './pricing.mjs';
 
 export const autoNote = '自动解析：血糖仪事件备注';
 // 兜底明细的「估算方式」：飞书「食物明细」表的该字段是单选，现有选项 包装标签 / 称重换算 / 豆包目测 / 其他估算（2026-12-08 查），

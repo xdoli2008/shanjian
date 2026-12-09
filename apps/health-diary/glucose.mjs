@@ -1,4 +1,4 @@
-// 血糖采样统计：网页 dayView 与 report.mjs 共用同一套函数，同一天只出一组数。
+// 血糖采样统计：diary.mjs 的 dayView 与 report.mjs 共用同一套函数，同一天只出一组数。
 export const target = [3.9, 10.0];
 
 // 合并各附件里同一天的采样点；同一时刻读数冲突时该点留空。

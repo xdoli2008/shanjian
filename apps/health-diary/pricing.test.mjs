@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dailyBudget, portionCost, servingCost } from './public/pricing.mjs';
+import { dailyBudget, portionCost, servingCost } from './pricing.mjs';
 
 test('prices a serving by package count or the share of package weight', () => {
   assert.equal(servingCost({ price: 18, packageCount: 6 }), 3);

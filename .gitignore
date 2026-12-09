@@ -1,8 +1,5 @@
+# 依赖（目前没有任何第三方 npm 依赖，留着以防以后加）
 node_modules/
-dist/
-test-results/
-playwright-report/
-*.tsbuildinfo
 
 # 本地工作流状态与界面检查产物
 .workflow/

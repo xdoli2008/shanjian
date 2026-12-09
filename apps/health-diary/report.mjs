@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createDiaryCache, defaultCacheLocation } from './cache.mjs';
 import { validDate } from './diary.mjs';
 import { glucoseStats, target } from './glucose.mjs';
-import { dietCost } from './public/pricing.mjs';
+import { dietCost } from './pricing.mjs';
 
 const dayMs = 86400000;
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -121,7 +121,7 @@ export function dayReport(data, curves, key) {
   const meals = data.meals.filter((meal) => meal.date === key).sort((left, right) => (left.ate ?? Infinity) - (right.ate ?? Infinity));
   const purchases = data.purchases.filter((item) => item.date === key);
   const slots = record?.slots ?? Array.from({ length: 8 }, () => ({ value: null }));
-  // 与网页一致：当天未确认完整时，全天摄入公式为空，按已记录餐次之和显示。
+  // 当天未确认完整时，全天摄入公式为空，按已记录餐次之和显示。
   const energy = record?.energy ?? total(meals.map((meal) => meal.energy));
   const summary = glucoseSummary(record, curves.get(key).samples);
   return [
