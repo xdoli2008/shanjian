@@ -87,3 +87,26 @@ test('computes the same window.__D as the Python dashboard script, byte for byte
   assert.equal(extractData(html), golden);
   assert.ok(!html.includes('window.__D = {};'));
 });
+
+// 计入日记 是飞书公式，值是字符串 '0'/'1'。'0' 是非空字符串，用 !r['计入日记'] 判断会把
+// 纯血糖模板行当成有效餐次（曾让 71 行幽灵餐次混进看板）。
+test("skips pure-glucose template meals whose 计入日记 is the string '0'", () => {
+  const iso = (d, t) => `${d}T${t}:00.000+08:00`;
+  const row = (id, time, diary, kcal) => ({
+    record_id: id, 进食时间: iso('2026-12-05', time), 餐次: ['早餐'],
+    计入日记: diary, '热量（kcal）': kcal, '碳水（g）': 0, '蛋白质（g）': 0, '脂肪（g）': 0, '纤维（g）': 0,
+  });
+  const base = {
+    samples: [[Date.parse('2026-12-05T00:00:00+08:00'), 6.0], [Date.parse('2026-12-05T20:00:00+08:00'), 6.5]],
+    events: [], foodRows: [], dayRows: [], archiveRows: [], glylogRows: [],
+  };
+  const kept = compute({ ...base, mealRows: [row('a', '09:38', '1', 400)] });
+  const mixed = compute({ ...base, mealRows: [row('a', '09:38', '1', 400), row('b', '10:00', '0', 0)] });
+  const day = (D) => D.days.find((d) => d.d === '2026-12-05');
+  // compute 的数值是 PyNum 包装（为了和 Python 逐字节一致），比较要取 .value。
+  const v = (x) => (x != null && typeof x === 'object' && 'value' in x ? x.value : x);
+  assert.equal(v(day(kept).mealsCount), 1);
+  // '0' 的纯血糖模板行必须被排除，不能变成第二顿。
+  assert.equal(v(day(mixed).mealsCount), 1);
+  assert.equal(v(day(mixed).intake), v(day(kept).intake));
+});

@@ -281,7 +281,10 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
     const t = r['进食时间'];
     if (!t) continue;
     const t0 = toMs(t);
-    if (t0 === null || !r['计入日记']) continue;
+    // 计入日记 是飞书公式，值是字符串 '0'/'1'；'0' 是非空字符串，用 !r['计入日记'] 判断
+    // 会把纯血糖模板行当成有效餐次（曾让 71 行幽灵餐次混入）。显式按 0 排除。
+    const inDiary = String(r['计入日记'] ?? '').trim();
+    if (t0 === null || inDiary === '' || inDiary === '0' || inDiary === 'false') continue;
     const slots = r['餐次'] || [];
     const det = foodsByMeal.get(r.record_id) || [];
     const foods = [];
