@@ -1,0 +1,4 @@
+# 看板模板按原样入库（含 CRLF），不做换行转换，构建产物才能与旧版逐字节比对
+apps/health-diary/dashboard/template.html -text
+# shell 脚本必须是 LF，否则 Git Bash 跑不起来
+*.sh text eol=lf

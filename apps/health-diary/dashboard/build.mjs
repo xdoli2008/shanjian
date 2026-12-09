@@ -1,0 +1,710 @@
+#!/usr/bin/env node
+// 重建健康看板：血糖仪导出的 xlsx + 飞书（餐次记录 / 食物明细 / 每日总览 / 升糖记录 / 食物升糖档案）
+// → 算出页面要的 window.__D → 写进 template.html → dist/index.html。
+//
+// 用法：node apps/health-diary/dashboard/build.mjs [--data-dir <目录>] [--template <html>] [--out <html>] [--compare <html>]
+//   --data-dir  血糖仪导出的 xlsx 所在目录，默认 dashboard/data。目录里所有 *.xlsx 按文件名字典序读入合并，
+//               同一时间戳以后读到的为准（导出文件名带日期，正好是新文件覆盖旧文件）。
+//   --template  页面模板，默认 dashboard/template.html。
+//   --out       输出文件，默认 dashboard/dist/index.html。
+//   --compare   另外把输出里的 window.__D 与这个 html 里的逐字节比对，只用来校验，不影响输出。
+//
+// 飞书走 ../feishu.mjs：按工作区绑定的多维表格（git config shanjian.feishu-base-url）和表名解析，不写死表 id。
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseGlucoseFile, records } from '../feishu.mjs';
+
+const USAGE = `用法：node apps/health-diary/dashboard/build.mjs [--data-dir <目录>] [--template <html>] [--out <html>] [--compare <html>]`;
+const here = dirname(fileURLToPath(import.meta.url));
+
+// ---------- 数值：沿用 Python 版 json.dumps 的写法 ----------
+// 看板最初由 Python 脚本生成，页面脚本读的是那套数字，「与旧版逐字节比对」也要求一字不差：
+// 整数写成 5，浮点数写成 5.0 / 5.25；round() 按二进制精确值在十进制上逢五取偶；均值、标准差按 statistics 模块的算法。
+class PyNum {
+  constructor(value, float) {
+    this.value = value;
+    this.float = float;
+  }
+}
+// 进 window.__D 的每个数字都要用 I()/F() 标明是 int 还是 float；裸数字在序列化时报错，免得 50.0 被悄悄写成 50。
+export const I = (value) => new PyNum(value, false);
+export const F = (value) => new PyNum(value, true);
+const fOrNull = (value) => (value === null ? null : F(value));
+
+const f64 = new Float64Array(1);
+const u64 = new BigUint64Array(f64.buffer);
+// |x| = mantissa × 2^exponent；exponent ≥ 0 时 x 已经是整数。
+function decompose(x) {
+  f64[0] = Math.abs(x);
+  const bits = u64[0];
+  const exponent = Number((bits >> 52n) & 0x7ffn);
+  const fraction = bits & 0xfffffffffffffn;
+  if (exponent === 0) return { mantissa: fraction, exponent: -1074 };
+  return { mantissa: fraction | 0x10000000000000n, exponent: exponent - 1075 };
+}
+
+// Python round(x, ndigits)：把 x 按二进制精确值展开成十进制，在第 ndigits 位逢五取偶，再取最接近的 double。
+export function pyRound(x, ndigits) {
+  if (!Number.isFinite(x) || x === 0) return x;
+  const { mantissa, exponent } = decompose(x);
+  if (exponent >= 0 || -exponent <= ndigits) return x;
+  const places = BigInt(-exponent);
+  const numerator = mantissa * 5n ** places;
+  const divisor = 10n ** (places - BigInt(ndigits));
+  let quotient = numerator / divisor;
+  const remainder = numerator % divisor;
+  if (remainder * 2n > divisor || (remainder * 2n === divisor && quotient % 2n === 1n)) quotient += 1n;
+  // quotient / 10^ndigits 按 strtod 的口径正确舍入；quotient 超过 2^53 时不能先 Number() 再除。
+  const rounded = quotientToDouble(quotient, 10n ** BigInt(ndigits));
+  return x < 0 ? -rounded : rounded;
+}
+// 最接近 a / b 的 double（a ≥ 0、b > 0 为整数）：把 a 左移到商至少 56 位，保留 53 位、按丢掉的位和余数逢五取偶，再乘回 2 的幂。
+function quotientToDouble(a, b) {
+  if (a === 0n) return 0;
+  const shift = BigInt(Math.max(64, 56 + bitLength(b) - bitLength(a)));
+  const scaled = a << shift;
+  let quotient = scaled / b;
+  const rest = scaled % b;
+  const drop = BigInt(bitLength(quotient) - 53);
+  const kept = quotient >> drop;
+  const lost = quotient & ((1n << drop) - 1n);
+  const half = 1n << (drop - 1n);
+  quotient = lost > half || (lost === half && (rest !== 0n || (kept & 1n) === 1n)) ? kept + 1n : kept;
+  return Number(quotient) * 2 ** (Number(drop) - Number(shift));
+}
+
+// Python repr(float)：最短可往返的数字串；十进制小数点落在第 -4 位之前或第 16 位之后改用科学计数法，整数形式的浮点数补 .0。
+export function pyFloatRepr(x) {
+  if (Number.isNaN(x)) return 'NaN';
+  if (!Number.isFinite(x)) return x > 0 ? 'Infinity' : '-Infinity';
+  if (x === 0) return Object.is(x, -0) ? '-0.0' : '0.0';
+  const text = Math.abs(x).toString();
+  const cut = text.indexOf('e');
+  const [whole, fraction = ''] = (cut < 0 ? text : text.slice(0, cut)).split('.');
+  let digits = whole + fraction;
+  let point = whole.length + (cut < 0 ? 0 : Number(text.slice(cut + 1)));
+  const leading = digits.length - digits.replace(/^0+/, '').length;
+  digits = digits.slice(leading);
+  point -= leading;
+  if (cut < 0 && !fraction && point > 16) {
+    // JS 把 1e16～1e21 的整数按完整整数位打印，末尾的 0 只是补位；Python 这里用科学计数法，只留最短的有效数字。
+    const trailing = digits.length - digits.replace(/0+$/, '').length;
+    digits = digits.slice(0, digits.length - trailing);
+  }
+  let out;
+  if (point <= -4 || point > 16) {
+    const exponent = point - 1;
+    out = `${digits[0]}${digits.length > 1 ? `.${digits.slice(1)}` : ''}e${exponent >= 0 ? '+' : '-'}${String(Math.abs(exponent)).padStart(2, '0')}`;
+  } else if (point <= 0) out = `0.${'0'.repeat(-point)}${digits}`;
+  else if (point >= digits.length) out = `${digits}${'0'.repeat(point - digits.length)}.0`;
+  else out = `${digits.slice(0, point)}.${digits.slice(point)}`;
+  return x < 0 ? `-${out}` : out;
+}
+
+// json.dumps(D, ensure_ascii=False, separators=(',', ':')) 的等价物：紧凑、键按插入顺序、字符串转义同 JSON。
+export function pyDumps(value) {
+  const out = [];
+  const write = (item) => {
+    if (item === null) out.push('null');
+    else if (typeof item === 'boolean') out.push(item ? 'true' : 'false');
+    else if (typeof item === 'string') out.push(JSON.stringify(item));
+    else if (item instanceof PyNum) out.push(item.float ? pyFloatRepr(item.value) : String(item.value));
+    else if (Array.isArray(item)) {
+      out.push('[');
+      item.forEach((entry, index) => { if (index) out.push(','); write(entry); });
+      out.push(']');
+    } else if (item instanceof Map || isPlainObject(item)) {
+      const entries = item instanceof Map ? [...item] : Object.entries(item);
+      // JS 对象会把整数样式的键排到最前，与 Python 的插入顺序不同；这类键只允许出现在 Map 里。
+      const numeric = item instanceof Map ? null : entries.find(([key]) => /^(0|[1-9]\d*)$/.test(key));
+      if (numeric) throw new TypeError(`对象键「${numeric[0]}」是数字，请改用 Map。`);
+      out.push('{');
+      entries.forEach(([key, entry], index) => {
+        if (index) out.push(',');
+        if (typeof entry === 'number') throw new TypeError(`「${key}」是裸数字 ${entry}，请用 I()/F() 标明 int 还是 float。`);
+        out.push(JSON.stringify(key), ':');
+        write(entry);
+      });
+      out.push('}');
+    } else throw new TypeError(`window.__D 里出现了不能序列化的值：${String(item)}`);
+  };
+  write(value);
+  return out.join('');
+}
+const isPlainObject = (item) => typeof item === 'object' && item !== null && ![PyNum, Map, Date].some((type) => item instanceof type);
+
+// statistics.fmean = fsum(xs) / n：先精确求和再取最接近的 double，最后做一次除法。
+function ratios(xs) {
+  const parts = xs.map((x) => {
+    const { mantissa, exponent } = decompose(x);
+    return { mantissa: x < 0 ? -mantissa : mantissa, exponent };
+  });
+  const bits = parts.reduce((most, part) => (part.exponent < 0 ? Math.max(most, -part.exponent) : most), 0);
+  return { numerators: parts.map((part) => (part.exponent >= 0 ? part.mantissa << BigInt(part.exponent) : part.mantissa << BigInt(bits + part.exponent))), bits };
+}
+// 精确值 numerator / 2^bits → double：Number(BigInt) 本身就是正确舍入，再乘 2 的幂是精确的。
+const toDouble = (numerator, bits) => (bits ? Number(numerator) * 2 ** -bits : Number(numerator));
+export const fmean = (xs) => {
+  const { numerators, bits } = ratios(xs);
+  return toDouble(numerators.reduce((sum, n) => sum + n, 0n), bits) / xs.length;
+};
+
+// statistics.pstdev：方差取精确的 (n·Σx² − (Σx)²) / n²，再按 statistics._float_sqrt_of_frac 正确舍入地开方。
+export function pstdev(xs) {
+  const { numerators, bits } = ratios(xs);
+  const n = BigInt(xs.length);
+  let sx = 0n, sxx = 0n;
+  for (const value of numerators) { sx += value; sxx += value * value; }
+  let numerator = n * sxx - sx * sx;
+  let denominator = (n * n) << BigInt(2 * bits);
+  const divisor = gcd(numerator, denominator);
+  numerator /= divisor;
+  denominator /= divisor;
+  const shift = Math.floor((bitLength(numerator) - bitLength(denominator) - 109) / 2);
+  if (shift >= 0) return Number(sqrtRoundToOdd(numerator, denominator << BigInt(2 * shift)) << BigInt(shift));
+  return Number(sqrtRoundToOdd(numerator << BigInt(-2 * shift), denominator)) * 2 ** shift;
+}
+const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+const bitLength = (value) => value.toString(2).length;
+// sqrt(n / m) 四舍五入到整数，末位用 round-to-odd 标记是否恰好整开。
+const sqrtRoundToOdd = (n, m) => { const a = isqrt(n / m); return a | (a * a * m !== n ? 1n : 0n); };
+function isqrt(value) {
+  if (value < 2n) return value;
+  let x = 1n << BigInt((bitLength(value) + 1) >> 1);
+  for (; ;) {
+    const y = (x + value / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+// statistics.median：奇数个取中间，偶数个取中间两个的平均。元素全是整数时结果可能是整数也可能是浮点，所以分开标类型。
+const medianOf = (values) => { const sorted = [...values].sort((a, b) => a - b); const n = sorted.length; return n % 2 ? sorted[n >> 1] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2; };
+const med = (values) => (values.length ? F(pyRound(medianOf(values), 2)) : null);
+const medInts = (values) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  return n % 2 ? I(sorted[n >> 1]) : F(pyRound((sorted[n / 2 - 1] + sorted[n / 2]) / 2, 2));
+};
+
+// Python float(v)，转不了的（空串、文字、None、列表）按旧脚本的 num() 算 0.0。
+export function num(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v !== 'string') return 0;
+  const text = v.trim();
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return Number(text);
+  if (/^[+-]?inf(?:inity)?$/i.test(text)) return text[0] === '-' ? -Infinity : Infinity;
+  if (/^[+-]?nan$/i.test(text)) return NaN;
+  return 0;
+}
+const trunc = Math.trunc;
+const firstOf = (v) => (Array.isArray(v) ? (v.length ? v[0] : '') : v || '');
+const clip = (v, n) => [...String(v || '')].slice(0, n).join('');
+
+// ---------- 时间：全部按 +08:00 的墙上时间 ----------
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const TZ_MIN = 8 * 60; // 上海全年无夏令时，等价于固定 +08:00
+const BASE0 = Date.UTC(2026, 10, 9) - TZ_MIN * MIN; // 2026-11-09 00:00 +08:00
+const HIGH = 10.0, LOW = 3.9, HIGH2 = 13.9;
+const pad2 = (n) => String(n).padStart(2, '0');
+// 往后平移 8 小时再用 UTC 取值器，读到的就是 +08:00 的年月日时分。
+const wall = (ms) => new Date(ms + TZ_MIN * MIN);
+export const daykey = (ms) => { const d = wall(ms); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`; };
+export const hhmm = (ms) => { const d = wall(ms); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`; };
+const hourOf = (ms) => wall(ms).getUTCHours();
+const minuteOfDay = (ms) => { const d = wall(ms); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const mm = (ms) => Math.floor((ms - BASE0) / MIN);
+// date.isocalendar()：周一起算一周，含当年第一个周四的那周是第 1 周。
+export function isoWeekKey(ms) {
+  const year0 = wall(ms).getUTCFullYear();
+  const today = Math.floor(wall(ms).getTime() / DAY);
+  const week1monday = (year) => {
+    const first = Math.floor(Date.UTC(year, 0, 1) / DAY); // 1970-01-01 是周四，之后每 7 天一循环
+    const weekday = ((first + 3) % 7 + 7) % 7;
+    return first - weekday + (weekday > 3 ? 7 : 0);
+  };
+  let year = year0, monday = week1monday(year);
+  let week = Math.floor((today - monday) / 7);
+  if (week < 0) {
+    year -= 1; monday = week1monday(year);
+    week = Math.floor((today - monday) / 7);
+  } else if (week >= 52 && today >= week1monday(year + 1)) {
+    year += 1; week = 0;
+  }
+  return `${year}-W${pad2(week + 1)}`;
+}
+// 飞书日期时间「2026-12-09T09:22:00.000+08:00」→ epoch 毫秒；只有日期的按当天 00:00 +08:00；认不出的返回 null（旧脚本同样跳过这一行）。
+export function toMs(value) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return Date.parse(`${text}T00:00:00+08:00`);
+  const ms = Date.parse(text);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+// ---------- 计算：输入原始行，输出 window.__D ----------
+export function compute({ samples, events, mealRows, foodRows, dayRows, archiveRows, glylogRows }) {
+  // 1. 血糖采样与运动事件：同一时间戳保留最后读到的
+  const seen = new Map();
+  for (const [t, v] of samples) seen.set(t, v);
+  const S = [...seen].sort((a, b) => a[0] - b[0]);
+  if (!S.length) throw new Error('没有读到任何血糖采样，算不出看板。');
+  const evSeen = new Map();
+  for (const e of events) evSeen.set(`${e.t}|${e.kind ?? ''}`, e);
+  const EV = [...evSeen.values()].sort((a, b) => a.t - b.t);
+
+  const times = S.map(([t]) => t);
+  const floorIndex = (tm) => { let lo = 0, hi = times.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid] <= tm) lo = mid + 1; else hi = mid; } return lo - 1; };
+  const ceilIndex = (tm) => { let lo = 0, hi = times.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (times[mid] < tm) lo = mid + 1; else hi = mid; } return lo; };
+  const between = (from, to) => S.slice(ceilIndex(from), floorIndex(to) + 1);
+  // 不晚于 tm 的最近一条采样，超过 pm 分钟视为没有。
+  const atOrBefore = (tm, pm = 10) => { const i = floorIndex(tm); return i >= 0 && tm - times[i] <= pm * MIN ? S[i][1] : null; };
+  // tm 前后 pm 分钟内的算术平均。
+  const near = (tm, pm = 8) => { const c = between(tm - pm * MIN, tm + pm * MIN); return c.length ? fmean(c.map(([, v]) => v)) : null; };
+  const firstMax = (pts) => pts.reduce((best, x) => (x[1] > best[1] ? x : best));
+  const firstMin = (pts) => pts.reduce((best, x) => (x[1] < best[1] ? x : best));
+  const sum = (values) => values.reduce((total, v) => total + v, 0);
+  const roundSum = (values, digits) => (values.length ? F(pyRound(sum(values), digits)) : I(0));
+
+  // 2. 飞书餐次与明细
+  const foodsByMeal = new Map();
+  for (const f of foodRows) {
+    for (const link of f['所属餐次'] || []) {
+      if (!foodsByMeal.has(link.id)) foodsByMeal.set(link.id, []);
+      foodsByMeal.get(link.id).push(f);
+    }
+  }
+  const mealList = [];
+  for (const r of mealRows) {
+    const t = r['进食时间'];
+    if (!t) continue;
+    const t0 = toMs(t);
+    if (t0 === null || !r['计入日记']) continue;
+    const slots = r['餐次'] || [];
+    const det = foodsByMeal.get(r.record_id) || [];
+    const foods = [];
+    let cost = 0;
+    for (const f of det) {
+      const itemCost = num(f['本次成本（元）']);
+      cost += itemCost;
+      const qty = num(f['实际份量']), w = num(f['实际重量（g）']);
+      foods.push({ name: f['食物'] || '', qty: qty ? F(qty) : null, unit: f['份量单位'] || '', w: w ? F(w) : null,
+        kcal: F(num(f['热量（kcal）'])), carb: F(num(f['碳水（g）'])), prot: F(num(f['蛋白质（g）'])), fat: F(num(f['脂肪（g）'])), fiber: F(num(f['纤维（g）'])), cost: F(itemCost) });
+    }
+    mealList.push({ t: t0, d: daykey(t0), slot: slots.length ? slots[0] : '加餐', rid: r.record_id,
+      kcal: num(r['热量（kcal）']), carb: num(r['碳水（g）']), prot: num(r['蛋白质（g）']), fat: num(r['脂肪（g）']), fiber: num(r['纤维（g）']),
+      cost: pyRound(cost, 2), nDetail: det.length, foods, note: clip(r['豆包原文或备注'], 160) });
+  }
+  mealList.sort((a, b) => a.t - b.t);
+
+  const weightByDay = new Map();
+  for (const r of dayRows) {
+    const d = r['日期'] || r['日'];
+    const w = r['体重（kg）'];
+    if (d && w) weightByDay.set(clip(d, 10), num(w));
+  }
+
+  // 3. 压迫低血糖（运动后迅速回落造成的）识别，这些采样不进统计
+  const byday = new Map();
+  for (const [t, v] of S) {
+    if (!byday.has(daykey(t))) byday.set(daykey(t), []);
+    byday.get(daykey(t)).push([t, v]);
+  }
+  const dayKeys = [...byday.keys()].sort();
+  const lowRecord = (cur) => {
+    const start = cur[0][0], stop = cur[cur.length - 1][0];
+    const nad = Math.min(...cur.map(([, v]) => v));
+    const pre = between(start - HOUR, start);
+    const hi = pre.length ? firstMax(pre) : [start, nad];
+    const post = between(stop, stop + HOUR);
+    const pk = post.length ? firstMax(post) : [stop, nad];
+    const ft = Math.max((start - hi[0]) / MIN, 1);
+    const rt = Math.max((pk[0] - stop) / MIN, 1);
+    const rr = pyRound((pk[1] - nad) / (rt / 60), 1);
+    return { rec: [start, stop], t0: hhmm(start), t1: hhmm(stop), d: daykey(start), nad, n: cur.length,
+      dur: Math.floor((stop - start) / MIN), fall: pyRound(hi[1] - nad, 1), fr: pyRound((hi[1] - nad) / (ft / 60), 1),
+      rise: pyRound(pk[1] - nad, 1), rr, art: rr >= 3.0 ? 1 : 0 };
+  };
+  const lowMeta = [];
+  for (const d of dayKeys) {
+    let cur = [];
+    for (const point of byday.get(d)) {
+      if (point[1] < LOW) cur.push(point);
+      else if (cur.length) { lowMeta.push(lowRecord(cur)); cur = []; }
+    }
+    if (cur.length) lowMeta.push(lowRecord(cur));
+  }
+  const coarse = new Set();
+  for (const e of lowMeta) {
+    if (!e.art) continue;
+    for (let t = e.rec[0]; t <= e.rec[1]; t += MIN) coarse.add(t);
+  }
+  const filt = (pts) => pts.filter(([t]) => !coarse.has(t));
+
+  // 4. 统计
+  const stat = (xs) => {
+    const n = xs.length;
+    if (!n) return null;
+    const mg = fmean(xs), sd = pstdev(xs);
+    const [mn, mx] = xs.reduce(([lo, hi], v) => [v < lo ? v : lo, v > hi ? v : hi], [Infinity, -Infinity]);
+    const count = (test) => xs.reduce((total, v) => total + (test(v) ? 1 : 0), 0);
+    return { n: I(n), mg: F(pyRound(mg, 2)), sd: F(pyRound(sd, 2)), cv: F(pyRound(100 * sd / mg, 1)),
+      tir: F(pyRound(100 * count((v) => LOW <= v && v <= HIGH) / n, 1)), tar: F(pyRound(100 * count((v) => v > HIGH) / n, 1)),
+      tbr: F(pyRound(100 * count((v) => v < LOW) / n, 2)), tar2: F(pyRound(100 * count((v) => v > HIGH2) / n, 1)),
+      tbr2: F(pyRound(100 * count((v) => v < 3.0) / n, 2)), gmi: F(pyRound(3.31 + 0.02392 * (mg * 18.016), 2)),
+      mn: F(pyRound(mn, 1)), mx: F(pyRound(mx, 1)), swing: F(pyRound(mx - mn, 1)) };
+  };
+  // 101.2 kg 时的基础消耗 1969.5 kcal，按体重线性调整。
+  const BMR_BASE = 1969.5;
+  const bmrOf = (w) => (w === null ? null : pyRound(BMR_BASE * (w / 101.2), 1));
+
+  const days = [];
+  let curWeight = null;
+  for (const d of dayKeys) {
+    const pts = byday.get(d);
+    const allx = pts.map(([, v]) => v);
+    const cl = filt(pts);
+    const clx = cl.length ? cl.map(([, v]) => v) : allx;
+    const rec = { d, ...stat(clx) };
+    const clt = cl.length ? cl : pts;
+    rec.mnAt = hhmm(firstMin(clt)[0]);
+    rec.mxAt = hhmm(firstMax(clt)[0]);
+    rec.pts = pts.map(([t, v]) => [I(mm(t)), F(pyRound(v, 1))]);
+    rec.cover = F(pyRound(100 * pts.length / (24 * 20), 1)); // 约 3 分钟一采
+    rec.sRaw = stat(allx);
+    if (weightByDay.has(d)) curWeight = weightByDay.get(d);
+    rec.weight = fOrNull(weightByDay.get(d) ?? null);
+    rec.weightUsed = fOrNull(curWeight);
+    const b = bmrOf(curWeight);
+    rec.bmr = fOrNull(b);
+    rec.tdee = b === null ? null : F(pyRound(b * 1.55, 1));
+    const ms = mealList.filter((m) => m.d === d);
+    // Python 的 sum([]) 是整数 0，round(0, 1) 还是整数：没有餐次的日子这几项写成 0 而不是 0.0。
+    rec.intake = roundSum(ms.map((m) => m.kcal), 1);
+    rec.cost = roundSum(ms.map((m) => m.cost), 2);
+    rec.mealsCount = I(ms.length);
+    rec.mealsWithDetail = I(ms.filter((m) => m.nDetail > 0).length);
+    rec.mealSlots = ms.map((m) => ({ slot: m.slot, time: hhmm(m.t), rid: m.rid, kcal: F(m.kcal), carb: F(m.carb), prot: F(m.prot), fat: F(m.fat), fiber: F(m.fiber), cost: F(m.cost), foods: m.foods }));
+    rec.carb = roundSum(ms.map((m) => m.carb), 1);
+    rec.prot = roundSum(ms.map((m) => m.prot), 1);
+    rec.fat = roundSum(ms.map((m) => m.fat), 1);
+    rec.fiber = roundSum(ms.map((m) => m.fiber), 1);
+    const ex = EV.filter((e) => e.end && daykey(e.t) === d);
+    rec.activityKcal = ex.length ? F(pyRound(sum(ex.map((e) => num(e.energy))), 1)) : null;
+    rec.deficit = rec.tdee !== null && ms.length
+      ? F(pyRound(rec.tdee.value + (rec.activityKcal ? rec.activityKcal.value : 0) - rec.intake.value, 1)) : null;
+    days.push(rec);
+  }
+
+  // 5. 餐次反应
+  const uniq = mealList;
+  const meals = [];
+  for (const m of uniq) {
+    const t0 = m.t;
+    const next = uniq.find((x) => x.t > t0);
+    const end = Math.min(next ? next.t : t0 + 4 * HOUR, t0 + 4 * HOUR);
+    const win = between(t0, end);
+    const base = atOrBefore(t0, 10);
+    if (base === null || !win.length) continue;
+    const pk = firstMax(win);
+    const hs = {};
+    for (const k of [1, 2, 3, 4]) hs[`h${k}`] = fOrNull(atOrBefore(t0 + k * HOUR, 15));
+    const rise = win.find(([, v]) => v >= base + 0.3) ?? null;
+    const fall = win.find(([t, v]) => t > pk[0] && v <= base + 0.3) ?? null;
+    const hold = win.filter(([, v]) => v >= pk[1] - 0.3).map(([t]) => t);
+    // 局部峰：比左右都高、比餐前高出 0.5 以上，相邻两峰至少隔 20 分钟。
+    const peaks = [];
+    for (let j = 1; j < win.length - 1; j++) {
+      const [t, v] = win[j];
+      if (v > win[j - 1][1] && v > win[j + 1][1] && v - base >= 0.5) {
+        if (!peaks.length || t - peaks[peaks.length - 1].at >= 20 * MIN) peaks.push({ at: t, t: hhmm(t), v: pyRound(v, 1), min: Math.floor((t - t0) / MIN) });
+      }
+    }
+    const shape = peaks.length <= 1 ? '单峰' : (peaks.length === 2 ? '双峰' : `多峰 ×${peaks.length}`);
+    meals.push({ d: m.d, t: hhmm(t0), slot: m.slot, base: F(pyRound(base, 1)), peak: F(pyRound(pk[1], 1)), peakAt: hhmm(pk[0]),
+      amp: F(pyRound(pk[1] - base, 2)), lag: I(Math.floor((pk[0] - t0) / MIN)),
+      riseAt: rise ? hhmm(rise[0]) : null, riseLag: rise ? I(Math.floor((rise[0] - t0) / MIN)) : null,
+      fallAt: fall ? hhmm(fall[0]) : null, fallLag: fall ? I(Math.floor((fall[0] - t0) / MIN)) : null,
+      highDur: I(win.filter(([, v]) => v > HIGH).length * 3),
+      peakHold: I(hold.length ? Math.floor((Math.max(...hold) - Math.min(...hold)) / MIN) : 0),
+      swing: F(pyRound(Math.max(...win.map(([, v]) => v)) - Math.min(...win.map(([, v]) => v)), 1)),
+      shape, nPeaks: I(peaks.length), peaks: peaks.map((peak) => ({ t: peak.t, v: F(peak.v), min: I(peak.min) })), note: m.note, ...hs });
+  }
+
+  // 6. 运动
+  const exs = [];
+  for (const e of EV) {
+    if (!e.end) continue;
+    const a = near(e.t, 6), z = near(e.end, 6);
+    const energy = String(e.energy || '');
+    exs.push({ d: daykey(e.t), t0: hhmm(e.t), t1: hhmm(e.end), mins: I(Math.floor((e.end - e.t) / MIN)), name: e.name || '运动',
+      // 热量是纯数字才记，文字描述（「约 200」）留空。
+      kcal: /^\d+$/.test(energy.replace('.', '')) ? I(trunc(num(e.energy))) : null,
+      pre: a ? F(pyRound(a, 2)) : null, end: z ? F(pyRound(z, 2)) : null,
+      drop: a && z ? F(pyRound(a - z, 2)) : null,
+      r30: z ? F(pyRound((near(e.end + 30 * MIN, 10) || 0) - z, 2)) : null,
+      r60: z ? F(pyRound((near(e.end + 60 * MIN, 10) || 0) - z, 2)) : null,
+      pts: between(e.t - 40 * MIN, e.t + 180 * MIN).map(([t, v]) => [I(Math.floor((t - e.t) / MIN)), F(pyRound(v, 1))]) });
+  }
+
+  // 7. 八点血糖 / 周月 / AGP
+  const eight = [];
+  for (const d of dayKeys) {
+    const midnight = Date.parse(`${d}T00:00:00+08:00`);
+    const x22 = byday.get(d).filter(([t]) => hourOf(t) >= 22 && hourOf(t) < 23).map(([, v]) => v);
+    const e = { 凌晨: fOrNull(atOrBefore(midnight + 3 * HOUR, 30)) };
+    e['睡前'] = x22.length ? F(pyRound(fmean(x22), 1)) : null;
+    for (const [slot, before, after] of [['早餐', '早餐前', '早餐后2h'], ['午餐', '午餐前', '午餐后2h'], ['晚餐', '晚餐前', '晚餐后2h']]) {
+      const first = uniq.find((m) => m.slot === slot && m.d === d);
+      e[before] = fOrNull(first ? atOrBefore(first.t, 30) : null);
+      e[after] = fOrNull(first ? atOrBefore(first.t + 2 * HOUR, 30) : null);
+    }
+    eight.push({ d, ...e });
+  }
+
+  const cleanPts = S.filter(([t]) => !coarse.has(t));
+  const rawPts = S;
+  const dayCount = (pts) => new Set(pts.map(([t]) => daykey(t))).size;
+  const agg = (pts) => {
+    const st = stat(pts.map(([, v]) => v));
+    if (st) {
+      st.days = I(dayCount(pts));
+      st.cover = F(pyRound(100 * st.n.value / (24 * 20), 1));
+    }
+    return st;
+  };
+  const wkC = new Map(), wkR = new Map(), moC = new Map(), moR = new Map();
+  const push = (map, key, item) => { if (!map.has(key)) map.set(key, []); map.get(key).push(item); };
+  for (const [t, v] of cleanPts) { push(wkC, isoWeekKey(t), [t, v]); push(moC, daykey(t).slice(0, 7), [t, v]); }
+  for (const [t, v] of rawPts) { push(wkR, isoWeekKey(t), [t, v]); push(moR, daykey(t).slice(0, 7), [t, v]); }
+  const periods = (clean, raw) => [...clean.keys()].sort().map((key) => {
+    const a = agg(clean.get(key)), r = agg(raw.get(key));
+    if (a) { a.k = key; a.sRaw = r; }
+    return a;
+  }).filter(Boolean);
+  const weeks = periods(wkC, wkR), months = periods(moC, moR);
+  const overall = agg(cleanPts), overallRaw = agg(rawPts);
+
+  const quantile = (xs, p) => pyRound(xs[Math.min(xs.length - 1, trunc(p * (xs.length - 1)))], 2);
+  const levelOf = (iqr) => (iqr < 1.0 ? 'stable' : (iqr <= 1.5 ? 'mid' : 'wide'));
+  const agpBuild = (pts, step = 15) => {
+    const buckets = new Map();
+    for (const [t, v] of pts) push(buckets, Math.floor(minuteOfDay(t) / step) * step, v);
+    const out = [];
+    for (let slot = 0; slot < 1440; slot += step) {
+      const xs = buckets.get(slot);
+      if (!xs) continue;
+      xs.sort((a, b) => a - b);
+      const iqr = pyRound(quantile(xs, 0.75) - quantile(xs, 0.25), 2);
+      out.push({ t: I(slot), p5: F(quantile(xs, 0.05)), p25: F(quantile(xs, 0.25)), p50: F(quantile(xs, 0.5)), p75: F(quantile(xs, 0.75)),
+        p95: F(quantile(xs, 0.95)), iqr: F(iqr), level: levelOf(iqr), n: I(xs.length) });
+    }
+    return out;
+  };
+
+  const last = S[S.length - 1][0];
+  const window = (daysBack) => { const from = last - daysBack * DAY; return cleanPts.filter(([t]) => t >= from); };
+  const hoursOf = (pts) => {
+    const hours = new Map();
+    for (const [t, v] of pts) push(hours, hourOf(t), v);
+    const out = [];
+    for (let h = 0; h < 24; h++) {
+      const xs = hours.get(h);
+      if (!xs) continue;
+      xs.sort((a, b) => a - b);
+      const iqr = pyRound(quantile(xs, 0.75) - quantile(xs, 0.25), 2);
+      out.push({ h: I(h), med: F(quantile(xs, 0.5)), iqr: F(iqr), p5: F(quantile(xs, 0.05)), p95: F(quantile(xs, 0.95)), level: levelOf(iqr) });
+    }
+    return out;
+  };
+  const hourSummary = (hours) => {
+    if (!hours.length) return { worstHour: null, worstIqr: null, bestHour: null, bestIqr: null, wideHours: [], stableHours: [], worstBand: [null, null], bestBand: [null, null] };
+    const worst = hours.reduce((a, x) => (x.iqr.value > a.iqr.value ? x : a));
+    const best = hours.reduce((a, x) => (x.iqr.value < a.iqr.value ? x : a));
+    return { worstHour: worst.h, worstIqr: worst.iqr, bestHour: best.h, bestIqr: best.iqr,
+      wideHours: hours.filter((x) => x.level === 'wide').map((x) => x.h), stableHours: hours.filter((x) => x.level === 'stable').map((x) => x.h),
+      worstBand: [worst.p5, worst.p95], bestBand: [best.p5, best.p95] };
+  };
+  const winMeta = (daysBack, hours) => ({ fromDay: daykey(last - daysBack * DAY), toDay: daykey(last), days: I(dayCount(window(daysBack))), ...hourSummary(hours) });
+  const h7 = hoursOf(window(7));
+  const agp7 = { agp: agpBuild(window(7)), agpHours: h7, days: I(7), agpSummary: winMeta(7, h7) };
+  const h14 = hoursOf(window(14));
+  const agp14 = { agp: agpBuild(window(14)), agpHours: h14, days: I(14), agpSummary: winMeta(14, h14) };
+  const agpHours = hoursOf(cleanPts);
+  const agpAll = { agp: agpBuild(cleanPts), agpHours, days: I(dayCount(cleanPts)),
+    agpSummary: { fromDay: daykey(S[0][0]), toDay: daykey(last), days: I(dayCount(cleanPts)), ...hourSummary(agpHours) } };
+  const agpSummary = hourSummary(agpHours);
+
+  // 8. 派生面板
+  const reacted = meals.filter((m) => m.amp.value !== null);
+  const mealAmp = [];
+  for (const slot of ['早餐', '午餐', '晚餐', '加餐']) {
+    const g = reacted.filter((x) => x.slot === slot);
+    if (g.length) mealAmp.push({ k: slot, n: I(g.length), amp: med(g.map((x) => x.amp.value)), lag: medInts(g.map((x) => x.lag.value)) });
+  }
+  const hb = new Map();
+  for (const x of reacted) push(hb, Math.floor(Number(x.t.slice(0, 2)) / 3), x.amp.value);
+  const hourAmp = [...hb.keys()].sort((a, b) => a - b).map((k) => ({ k: `${pad2(k * 3)}–${pad2(k * 3 + 3)} 点`, n: I(hb.get(k).length), amp: med(hb.get(k)) }));
+  const dropped = exs.filter((e) => e.drop !== null);
+  const glance = [];
+  for (const x of days) {
+    // 餐前 + 餐后 1/2/3/4 小时（按餐次分组，供「血糖一览」用）
+    const row = { d: x.d, dawn: null, sleep: null, meals: {} };
+    for (const e of eight) {
+      if (e.d === x.d) { row.dawn = e['凌晨']; row.sleep = e['睡前']; break; }
+    }
+    for (const m of meals) {
+      if (m.d !== x.d) continue;
+      row.meals[m.slot] = { t: m.t, pre: m.base, h1: m.h1, h2: m.h2, h3: m.h3, h4: m.h4, peak: m.peak, amp: m.amp, mx: m.peak,
+        mn: m.peak.value !== null && m.swing.value !== null ? F(pyRound(m.peak.value - m.swing.value, 1)) : null };
+    }
+    glance.push(row);
+  }
+
+  // 食物升糖档案（飞书表，按食物名聚合）；升糖记录（逐次观测）
+  const gly = new Map();
+  for (const r of archiveRows) {
+    const name = r['食物名称'];
+    if (!name) continue;
+    gly.set(name, { n: I(trunc(num(r['观察次数']))), mn: F(pyRound(num(r['幅度下限（mmol/L）']), 2)), mx: F(pyRound(num(r['幅度上限（mmol/L）']), 2)),
+      med: F(pyRound(num(r['幅度中位数（mmol/L）']), 2)), s: I(trunc(num(r['单一食物次数']))), lag: I(trunc(num(r['平均起峰（分钟）']) || 0)) });
+  }
+  const optional = (v, digits) => (v == null || v === '' ? null : F(pyRound(num(v), digits)));
+  const glyLog = new Map();
+  for (const r of glylogRows) {
+    const name = String(r['食物名称'] || '').trim();
+    if (!name) continue;
+    const lag = r['起峰时间（分钟）'];
+    if (!glyLog.has(name)) glyLog.set(name, []);
+    glyLog.get(name).push({ d: clip(r['记录日期'], 10), slot: firstOf(r['餐次']),
+      amp: optional(r['升糖幅度（mmol/L）'], 2), base: optional(r['起始血糖（mmol/L）'], 2), peak: optional(r['峰值血糖（mmol/L）'], 2),
+      lag: lag == null || lag === '' ? null : I(trunc(num(lag))),
+      qty: String(r['实测份量'] || '').trim() || null, cond: firstOf(r['观察条件']) || null, others: clip(String(r['本餐其他食物'] || '').trim(), 60) || null });
+  }
+  for (const list of glyLog.values()) list.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+
+  const weightDays = [...weightByDay.keys()].sort();
+  const latestWeight = weightDays.length ? weightByDay.get(weightDays[weightDays.length - 1]) : null;
+  const lost = pyRound(110 - (latestWeight ?? 110), 2);
+  const wt = { start: F(110.0), goal: F(100.0), now: fOrNull(latestWeight), lost: F(lost), pct: F(pyRound((110 - (latestWeight ?? 110)) / 110 * 100, 1)),
+    pts: weightDays.map((d) => [d, F(weightByDay.get(d))]), n: I(weightDays.length) };
+  // 旧脚本按真值判断「这天有没有运动 / 体重」：activityKcal 为 0.0 的日子不算有运动。
+  const cov = { total: I(days.length), bg: I(days.filter((x) => x.pts.length).length), meal: I(days.filter((x) => x.mealsWithDetail.value > 0).length),
+    w: I(days.filter((x) => x.weight && x.weight.value).length), ex: I(days.filter((x) => x.activityKcal && x.activityKcal.value).length),
+    days: days.map((x) => ({ d: x.d, bg: x.pts.length > 0, meal: x.mealsWithDetail, w: Boolean(x.weight && x.weight.value), ex: Boolean(x.activityKcal && x.activityKcal.value) })) };
+
+  const below = S.filter(([, v]) => v < LOW).length;
+  const artSamples = lowMeta.filter((e) => e.art).reduce((total, e) => total + e.n, 0);
+  // tbrClean 在旧脚本里是先占位再重算的，键的位置留在中间。
+  const lowStat = { total: I(S.length), below: I(below), below30: I(S.filter(([, v]) => v < 3.0).length),
+    artSamples: I(artSamples), artEvents: I(lowMeta.filter((e) => e.art).length),
+    realEvents: I(lowMeta.filter((e) => !e.art).length), tbrRaw: F(pyRound(100 * below / S.length, 2)),
+    tbrClean: F(pyRound(100 * (below - artSamples) / S.length, 2)),
+    worst: F(S.reduce((low, [, v]) => (v < low ? v : low), Infinity)) };
+  const lowEv = lowMeta.map((e) => ({ t0: e.t0, t1: e.t1, nad: F(e.nad), n: I(e.n), dur: I(e.dur), fall: F(e.fall), fr: F(e.fr), rise: F(e.rise), rr: F(e.rr), art: I(e.art) }));
+
+  // 9. 组装（键顺序与旧版一致）
+  return {
+    days, meals, ex: exs, weeks, months, eight, overall, overallRaw,
+    agp7, agp14, agp: { agp: agpAll.agp, days: I(14) }, agpAll, agpHours, agpSummary,
+    meta: { first: daykey(S[0][0]), last: daykey(last), samples: I(S.length), meals: I(meals.length), ex: I(exs.length) },
+    gly, glyLog, glance, wt, cov,
+    find: { mealAmp, hourAmp, ex: { n: I(dropped.length), drop: med(dropped.map((e) => e.drop.value)), r30: med(dropped.filter((e) => e.r30 !== null).map((e) => e.r30.value)) },
+      singleFoods: I([...gly.values()].filter((v) => v.s.value > 0).length), glyRows: I(gly.size), glyObs: I([...gly.values()].reduce((total, v) => total + v.n.value, 0)) },
+    lowEv, lowStat, lowFilter: { excludedSamples: lowStat.artSamples, events: lowStat.artEvents, threshold: F(3.0), totalSamples: lowStat.total },
+  };
+}
+
+// ---------- 页面 ----------
+const DATA = /window\.__D\s*=\s*(\{[\s\S]*?\});/;
+export function extractData(html) {
+  const match = DATA.exec(html);
+  if (!match) throw new Error('页面里找不到 window.__D = {…};。');
+  return match[1];
+}
+export function render(template, data) {
+  const match = DATA.exec(template);
+  if (!match) throw new Error('模板里找不到 window.__D = {…};。');
+  const start = match.index + match[0].indexOf('{');
+  return template.slice(0, start) + pyDumps(data) + template.slice(start + match[1].length);
+}
+
+// ---------- 命令行 ----------
+const show = (v) => (v === null || v === undefined ? 'None' : pyFloatRepr(v));
+
+async function main(argv) {
+  const options = { dataDir: join(here, 'data'), template: join(here, 'template.html'), out: join(here, 'dist', 'index.html'), compare: null };
+  const names = { '--data-dir': 'dataDir', '--template': 'template', '--out': 'out', '--compare': 'compare' };
+  const args = [...argv];
+  while (args.length) {
+    const arg = args.shift();
+    if (arg === '-h' || arg === '--help') { console.log(USAGE); return 0; }
+    if (!names[arg]) throw new Error(`不认识的参数：${arg}\n${USAGE}`);
+    if (!args.length) throw new Error(`${arg} 后面要跟一个值。\n${USAGE}`);
+    options[names[arg]] = resolve(args.shift());
+  }
+
+  const files = (await readdir(options.dataDir)).filter((name) => /\.xlsx$/i.test(name) && !name.startsWith('~$')).sort();
+  if (!files.length) throw new Error(`${options.dataDir} 里没有 xlsx。把血糖仪导出的文件放进去，或用 --data-dir 指定目录。`);
+  console.log('读取:', files);
+  const samples = [], events = [];
+  for (const name of files) {
+    let parsed;
+    try { parsed = await parseGlucoseFile(join(options.dataDir, name)); } catch (error) { throw new Error(`${name}：${error.message}`); }
+    for (const [at, value] of parsed.samples) samples.push([at, value]);
+    // 看板只用运动/活动事件；read-glucose.py 已把它们挑出来。
+    for (const e of parsed.exercises) events.push({ t: e.start, end: e.end, name: e.name, energy: e.energy });
+  }
+  const stamps = new Set(samples.map(([t]) => t));
+  if (!stamps.size) throw new Error(`${options.dataDir} 里的 xlsx 没有血糖采样。`);
+  console.log(`血糖采样 ${stamps.size}  运动 ${new Set(events.map((e) => e.t)).size}  ${daykey(Math.min(...stamps))} → ${daykey(Math.max(...stamps))}`);
+
+  const tables = [['餐次记录', 'mealRows', mealFields], ['食物明细', 'foodRows', foodFields], ['每日总览', 'dayRows', dayFields],
+    ['食物升糖档案', 'archiveRows', archiveFields], ['升糖记录', 'glylogRows', glyFields]];
+  const input = { samples, events };
+  for (const [table, key, projection] of tables) {
+    try { input[key] = await records(table, null, projection); } catch (error) { throw new Error(`读飞书「${table}」失败：${error.message}`); }
+  }
+  console.log(`飞书：餐次 ${input.mealRows.length}  明细 ${input.foodRows.length}  每日总览 ${input.dayRows.length}  升糖档案 ${input.archiveRows.length}  升糖记录 ${input.glylogRows.length}`);
+
+  const D = compute(input);
+  const html = render(await readFile(options.template, 'utf8'), D);
+  await mkdir(dirname(options.out), { recursive: true });
+  await writeFile(options.out, html, 'utf8');
+  const pretty = (file) => relative(process.cwd(), file) || file;
+  console.log(`\n写出 ${pretty(options.out)}  ${(Buffer.byteLength(html) / 1048576).toFixed(2)} MB`);
+  console.log(`日期 ${D.meta.first} → ${D.meta.last}  采样 ${D.meta.samples.value}  餐次 ${D.meta.meals.value}  运动 ${D.meta.ex.value}`);
+  console.log(`整体 TIR ${show(D.overall.tir.value)}%  TBR(排除) ${show(D.overall.tbr.value)}%  TBR(原始) ${show(D.overallRaw.tbr.value)}%`);
+  console.log(`体重 ${D.wt.pts.map(([d, w]) => `['${d}', ${show(w.value)}]`).join(', ')}  覆盖 血糖${D.cov.bg.value} 饮食${D.cov.meal.value} 体重${D.cov.w.value} 运动${D.cov.ex.value} / ${D.cov.total.value}`);
+  console.log('近期每日：');
+  for (const x of D.days.slice(-4)) {
+    console.log(`  ${x.d} TIR ${show(x.tir.value)}% 峰值 ${show(x.mx.value)}@${x.mxAt} 摄入 ${show(x.intake.value)} 成本 ${show(x.cost.value)} 运动 ${show(x.activityKcal?.value ?? null)}`);
+  }
+
+  if (options.compare) {
+    const reference = extractData(await readFile(options.compare, 'utf8'));
+    const mine = extractData(html);
+    if (reference === mine) console.log(`\nwindow.__D 与 ${pretty(options.compare)} 逐字节一致（${Buffer.byteLength(mine)} 字节）`);
+    else {
+      let at = 0;
+      while (at < mine.length && mine[at] === reference[at]) at++;
+      console.error(`\nwindow.__D 与 ${pretty(options.compare)} 不一致：从第 ${at} 个字符起不同（本次 ${Buffer.byteLength(mine)} 字节，参照 ${Buffer.byteLength(reference)} 字节）`);
+      console.error(`  本次：${mine.slice(Math.max(0, at - 80), at + 120)}\n  参照：${reference.slice(Math.max(0, at - 80), at + 120)}`);
+      return 2;
+    }
+  }
+  return 0;
+}
+
+// 飞书读哪些列。feishu.mjs 的默认投影是给健康日记用的，看板要多读 计入日记、蛋白质、脂肪 等，所以自己列。
+const mealFields = ['餐次', '进食时间', '热量（kcal）', '碳水（g）', '蛋白质（g）', '脂肪（g）', '纤维（g）', '豆包原文或备注', '计入日记'];
+const foodFields = ['食物', '所属餐次', '实际份量', '份量单位', '实际重量（g）', '热量（kcal）', '碳水（g）', '蛋白质（g）', '脂肪（g）', '纤维（g）', '本次成本（元）'];
+const dayFields = ['日期', '体重（kg）'];
+const archiveFields = ['食物名称', '观察次数', '幅度下限（mmol/L）', '幅度上限（mmol/L）', '幅度中位数（mmol/L）', '单一食物次数', '平均起峰（分钟）'];
+const glyFields = ['食物名称', '记录日期', '餐次', '升糖幅度（mmol/L）', '起始血糖（mmol/L）', '峰值血糖（mmol/L）', '起峰时间（分钟）', '实测份量', '观察条件', '本餐其他食物'];
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => { console.error(`错误：${error.message}`); process.exitCode = 1; });
+}
