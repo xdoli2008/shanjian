@@ -210,10 +210,11 @@ const labelPrefix = '(?:总|净|合计|小计|总计|摄入)?';
 const nutrientLabels = `${labelPrefix}(?:蛋白质?|脂肪|油脂|碳水(?:化合物)?|膳食纤维|纤维|钠|钙|糖)`;
 const nutrientKeys = { 蛋白: 'prot', 蛋白质: 'prot', 脂肪: 'fat', 油脂: 'fat', 碳水: 'carb', 碳水化合物: 'carb', 膳食纤维: 'fiber', 纤维: 'fiber', 钠: 'sodium', 钙: 'calcium', 糖: 'sugar' };
 // 热量单位 kcal / 千卡 / 大卡 / 卡路里 原值；kJ 按 1 kJ = 0.239 kcal 换算。
-const nutritionPattern = new RegExp(`${labelPrefix}(?:热量|能量)\\s*[:：=]?\\s*(?<kcalA>\\d+(?:\\.\\d+)?)(?:\\s*(?<kcalUnitA>kcal|千卡|大卡|卡路里|kJ))?|(?<kcalB>\\d+(?:\\.\\d+)?)\\s*(?<kcalUnitB>kcal|千卡|大卡|卡路里|kJ)|(?<![\\u4e00-\\u9fa5])(?<label>${nutrientLabels})\\s*[:：=]?\\s*(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)|(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)\\s*[:：=,，、;；]?\\s*(?<label>${nutrientLabels})(?![\\u4e00-\\u9fa5])(?<loose>)`, 'gi');
+const nutritionPattern = new RegExp(`${labelPrefix}(?:热量|能量)\\s*[:：=]?\\s*(?<kcalA>\\d+(?:\\.\\d+)?)(?:\\s*(?<kcalUnitA>kcal|千卡|大卡|卡路里|kJ))?|(?<kcalB>\\d+(?:\\.\\d+)?)\\s*(?<kcalUnitB>kcal|千卡|大卡|卡路里|kJ)|(?<![\\u4e00-\\u9fa5])(?<label>${nutrientLabels})\\s*[:：=]?\\s*(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)|(?<num2>\\d+(?:\\.\\d+)?)\\s*(?<unit2>mg|g|克)\\s*[:：=,，、;；]?\\s*(?<label2>${nutrientLabels})(?![\\u4e00-\\u9fa5])(?<loose>)`, 'gi');
 // 整餐热量区间：「550–650 kcal」「550~650 kcal」「550 到 650 kcal」；带「热量/能量」标签时单位可省（「热量 550–650」）。
 // 必须先于单值匹配并整段抽走，否则上限「650 kcal」会被当成单值、剩下的「550」会被当成克数。
-const energyRangePattern = /(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡|卡路里)|(?:总|净|合计|小计|总计|摄入)?(?:热量|能量)\s*[:：=]?\s*(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)(?:\s*(?:kcal|千卡|大卡|卡路里))?/gi;
+// 两个分支同名分组在 Node 22 的 V8 里是语法错误（Duplicate capture group name），第二支的上下限改叫 low2/high2。
+const energyRangePattern = /(?<low>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high>\d+(?:\.\d+)?)\s*(?:kcal|千卡|大卡|卡路里)|(?:总|净|合计|小计|总计|摄入)?(?:热量|能量)\s*[:：=]?\s*(?<low2>\d+(?:\.\d+)?)\s*(?:[-–—~～]|到|至)\s*(?<high2>\d+(?:\.\d+)?)(?:\s*(?:kcal|千卡|大卡|卡路里))?/gi;
 // 单值前后的约数词：「约 600 kcal」「大概600大卡」「~600 kcal」「600 kcal 左右」。带这些的热量是大致估算，不是逐项合计。
 const hedgeBefore = /(?:约|大概|大约|差不多|大致|估计|~|～|≈)\s*(?:有|是)?\s*$/i;
 const hedgeAfter = /^\s*(?:左右|上下)/;
@@ -222,8 +223,12 @@ const nutrientOf = ({ groups }) => {
   const toKcal = (value, unit) => unit !== undefined && unit.toLowerCase() === 'kj' ? Math.round(Number(value) * 0.239) : Number(value);
   if (groups.kcalA != null) return ['kcal', toKcal(groups.kcalA, groups.kcalUnitA)];
   if (groups.kcalB != null) return ['kcal', toKcal(groups.kcalB, groups.kcalUnitB)];
-  const key = nutrientKeys[groups.label.replace(/^(?:总|净|合计|小计|总计|摄入)/, '')];
-  return [key, key === 'sodium' && groups.unit !== 'mg' ? Number(groups.num) * 1000 : Number(groups.num)];
+  // 标签在前的字段用 label/num/unit，数值在前的用 label2/num2/unit2（同名分组在 Node 22 的 V8 里是语法错误）。
+  const label = groups.label ?? groups.label2;
+  const num = groups.num ?? groups.num2;
+  const unit = groups.unit ?? groups.unit2;
+  const key = nutrientKeys[label.replace(/^(?:总|净|合计|小计|总计|摄入)/, '')];
+  return [key, key === 'sodium' && unit !== 'mg' ? Number(num) * 1000 : Number(num)];
 };
 // → { text, total, estimate }：total 是备注里抽到的营养值 { kcal, prot, carb, fat, fiber?, sodium? }（什么都没抽到为 null；没有热量值时只收数值在前的单项，kcal 为 null，fiber/sodium 有值才带键）；
 // estimate 是热量的给法 { low, high, hedged }——区间给上下限并取中位当热量，约数或区间都算 hedged。这样的大致估算没列的配料也算在内，不拿来缩放明细（calibrateNutrition）。
@@ -232,11 +237,12 @@ export function extractNutrition(text) {
   const total = { kcal: null, prot: null, carb: null, fat: null };
   const estimate = { low: null, high: null, hedged: false };
   let rest = source;
-  const range = [...rest.matchAll(energyRangePattern)].find(({ groups }) => Number(groups.low) < Number(groups.high));
+  const bounds = ({ groups }) => [Number(groups.low ?? groups.low2), Number(groups.high ?? groups.high2)];
+  const range = [...rest.matchAll(energyRangePattern)].find((match) => bounds(match)[0] < bounds(match)[1]);
   if (range) {
-    const { low, high } = range.groups;
-    Object.assign(total, { kcal: Math.round((Number(low) + Number(high)) / 2) });
-    Object.assign(estimate, { low: Number(low), high: Number(high), hedged: true });
+    const [low, high] = bounds(range);
+    Object.assign(total, { kcal: Math.round((low + high) / 2) });
+    Object.assign(estimate, { low, high, hedged: true });
     rest = `${rest.slice(0, range.index)} ${rest.slice(range.index + range[0].length)}`;
   }
   const matches = [...rest.matchAll(nutritionPattern)];
