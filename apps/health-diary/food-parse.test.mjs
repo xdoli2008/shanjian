@@ -469,3 +469,33 @@ test('候选词带原文位置（span，12-09）：连写切出的词首尾相�
   assert.deepEqual(spans('2026-12-03 09:25 早餐：洋葱55g大蒜8g 370 kcal'), [['洋葱', '洋葱55g', [0, 2]], ['大蒜', '大蒜8g', [5, 7]]]);
   assert.equal(parseFoods('再来 2 个').items.length, 0);
 });
+
+test('「≈」营养总计段与「加」连词（12-11 主人真实备注）：带约数符号的标签照样成字段，连词不粘进名字', () => {
+  // 12-11 晚餐原文：整餐是豆包估算，营养段用「≈」。不认 ≈ 时数字会错挂到后一个标签（碳水≈23g 记成蛋白 23 g，纤维变成 15 g），
+  // 剩下的「≈」把标签和克数拼成假食物（蔬菜蒸菜热量≈、碳水≈≈≈≈）。
+  const note = '蔬菜蒸菜 热量≈322kcal，碳水≈23g，蛋白质≈18g 脂肪≈15g，膳食纤维≈6.5g';
+  assert.deepEqual(extractNutrition(note).total, { kcal: 322, prot: 18, carb: 23, fat: 15, fiber: 6.5 });
+  // 带 ≈ 的热量仍是「大致估算」，明细不按它缩放（12-11 报出的 hedged=false 会让兜底明细被缩放到 322）。
+  assert.deepEqual(extractNutrition(note).estimate, { low: null, high: null, hedged: true });
+  assert.deepEqual(parseFoods(note).items.map(brief), [['蔬菜蒸菜', 1, '份', 100]]);
+  // 12-09 晚餐「8 个虾仁 加一个岩烧乳酪餐包」：连词「加」曾粘成「虾仁加」；名字剥掉连词，份量照旧按虾仁的 8.5 g/个。
+  const dinner = '猪肉炒罗马生菜 炒虾仁炒蘑菇 150g 猪肉 一个罗马生菜 8 个虾仁 加一个岩烧乳酪餐包';
+  const items = parseFoods(dinner).items.map(brief);
+  assert.deepEqual(items.filter(([name]) => /虾|餐包/.test(name)), [['炒虾仁', 1, '份', 100], ['虾仁', 8, '个', 68], ['岩烧乳酪餐包', 1, '个', 48]]);
+  // 名字里的「和」「加」照旧保留：和牛、加拿大不是连词。
+  assert.deepEqual(parseFoods('和牛100g 加拿大龙虾 1 只').items.map(brief), [['和牛', 100, 'g', 100], ['加拿大龙虾', 1, '只', 10]]);
+});
+
+test('营养段省掉克数（12-11 午餐「蛋白38脂肪14碳水38」、12-12 午餐「碳水25」）：紧跟段尾或下一个标签的数才算营养，名字不再把标签粘走', () => {
+  // 12-11 午餐连写段不带克：名字曾被粘成「盐烧乳酪餐包蛋白38脂肪14碳水」，蛋白/脂肪/碳水三个数全丢。
+  const lunch = parseFoods('10粒鹰嘴豆一个大西红柿1/3根香蕉一个去皮卤鸭腿一个盐烧乳酪餐包热量373蛋白38脂肪14碳水38');
+  assert.deepEqual(lunch.items.map(brief), [['鹰嘴豆', 10, '粒', 5], ['大西红柿', 1, '个', 150], ['香蕉', 0.333, '根', 33.3], ['去皮卤鸭腿', 1, '个', 100], ['盐烧乳酪餐包', 1, '个', 48]]);
+  assert.deepEqual([lunch.total, lunch.nutritionSource], [{ kcal: 373, prot: 38, carb: 38, fat: 14 }, 'note-total']);
+  // 12-12 午餐「碳水25」在段尾：原来掉出一条叫「碳水」的 25 g 假食物，碳水也丢了。
+  const twelve = parseFoods('番茄1个 小牛排1块 奥尔良鸡胸肉片1片 杂粮饭100g 热量约420kcal 蛋白43g 碳水25');
+  assert.deepEqual(twelve.total, { kcal: 420, prot: 43, carb: 25, fat: null });
+  assert.ok(!twelve.items.some((item) => /碳水|蛋白/.test(item.名称)), twelve.items.map((item) => item.名称).join('、'));
+  // 省克数只给连写的营养段：数后面隔着别的字（「蛋白 2 个」）就不是营养字段，仍按食物（蛋清）留着。
+  assert.deepEqual(extractNutrition('鸡蛋 2 个 蛋白 2 个 370 kcal').total, { kcal: 370, prot: null, carb: null, fat: null });
+  assert.deepEqual(parseFoods('鸡蛋 2 个 蛋白 2 个 370 kcal').items.map(brief), [['鸡蛋', 2, '个', 110], ['蛋白', 2, '个', 110]]);
+});

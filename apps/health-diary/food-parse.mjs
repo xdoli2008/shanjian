@@ -201,7 +201,9 @@ export function categoryFallback(item) {
 // —— 备注里的整餐热量与营养总计段 ——
 // 总计段形如「370 kcal蛋白48g碳水26g」「热量 370 千卡 / 蛋白质 48 g / 碳水 26 g / 脂肪 12 g」「47.6g蛋白,7.9g脂肪」，分隔符、顺序、大小写不限。
 // 标签在前的字段以热量值为锚：有热量数值时「蛋白/碳水/脂肪/纤维/钠 + 数值 + 克」才按营养抽走；没有热量值时「蛋白 48 g」可能是食物（蛋清），不抽。
-// 标签前不能紧贴汉字（「鸡蛋白 2 个」不是营养字段），「总/净/合计/小计/总计/摄入」前缀允许；克数必须带 g/克/mg，免得把「蛋白 2 个」抽走。
+// 标签前不能紧贴汉字（「鸡蛋白 2 个」不是营养字段），「总/净/合计/小计/总计/摄入」前缀允许；克数必须带 g/克/mg，
+// 或者省掉克数但数后面紧跟段尾或下一个营养标签（12-11 午餐「蛋白38脂肪14碳水38」、12-12 午餐「碳水25」）——
+// 只省给连写的营养段，免得把「蛋白 2 个」抽走。
 // 前缀跟着标签整体抽走：只写名字就成项之后，掉下来的「总」「摄入」会变成假食物（12-06「徐福烩饭」曾多出一条「总」）。
 // 数值在前的「47.6g蛋白」「5.85g 膳食纤维」和「洋葱55g」这种「食物名 + 重量」形态完全一样，没法靠上下文区分：只要数值后面紧跟营养词就整段抽走，
 // 不以热量值为锚（12-05 晚餐「418kcal,47.6g蛋白」的「蛋白」曾被当成食物，按「包含」匹配到「乳清蛋白威化」）。营养词后面不能再接汉字（「10g蛋白粉」是食物）。
@@ -209,8 +211,13 @@ export function categoryFallback(item) {
 const labelPrefix = '(?:总|净|合计|小计|总计|摄入)?';
 const nutrientLabels = `${labelPrefix}(?:蛋白质?|脂肪|油脂|碳水(?:化合物)?|膳食纤维|纤维|钠|钙|糖)`;
 const nutrientKeys = { 蛋白: 'prot', 蛋白质: 'prot', 脂肪: 'fat', 油脂: 'fat', 碳水: 'carb', 碳水化合物: 'carb', 膳食纤维: 'fiber', 纤维: 'fiber', 钠: 'sodium', 钙: 'calcium', 糖: 'sugar' };
+// 标签与数值之间的约数符号（12-11 晚餐「热量≈322kcal，碳水≈23g」）：不认它会把数字错挂到后一个标签上（碳水≈23g 记成蛋白 23 g）。
+const approxBefore = '(?:≈|~|～|约|大约|大概)';
+// 克数：写了 g/克/mg 就认；没写的只认紧跟段尾或下一个营养标签的连写段（「蛋白38脂肪14碳水38」「碳水25」），
+// 中间隔着别的字（「蛋白 2 个」）就不是营养字段。
+const nutrientValue = `(?<num>\\d+(?:\\.\\d+)?)(?:\\s*(?<unit>mg|g|克)|(?=[\\s、，,；;/|]*(?:$|${nutrientLabels})))`;
 // 热量单位 kcal / 千卡 / 大卡 / 卡路里 原值；kJ 按 1 kJ = 0.239 kcal 换算。
-const nutritionPattern = new RegExp(`${labelPrefix}(?:热量|能量)\\s*[:：=]?\\s*(?<kcalA>\\d+(?:\\.\\d+)?)(?:\\s*(?<kcalUnitA>kcal|千卡|大卡|卡路里|kJ))?|(?<kcalB>\\d+(?:\\.\\d+)?)\\s*(?<kcalUnitB>kcal|千卡|大卡|卡路里|kJ)|(?<![\\u4e00-\\u9fa5])(?<label>${nutrientLabels})\\s*[:：=]?\\s*(?<num>\\d+(?:\\.\\d+)?)\\s*(?<unit>mg|g|克)|(?<num2>\\d+(?:\\.\\d+)?)\\s*(?<unit2>mg|g|克)\\s*[:：=,，、;；]?\\s*(?<label2>${nutrientLabels})(?![\\u4e00-\\u9fa5])(?<loose>)`, 'gi');
+const nutritionPattern = new RegExp(`${labelPrefix}(?:热量|能量)\\s*[:：=]?\\s*${approxBefore}?\\s*(?<kcalA>\\d+(?:\\.\\d+)?)(?:\\s*(?<kcalUnitA>kcal|千卡|大卡|卡路里|kJ))?|(?<kcalB>\\d+(?:\\.\\d+)?)\\s*(?<kcalUnitB>kcal|千卡|大卡|卡路里|kJ)|(?<![\\u4e00-\\u9fa5])(?<label>${nutrientLabels})\\s*[:：=]?\\s*${approxBefore}?\\s*${nutrientValue}|(?<num2>\\d+(?:\\.\\d+)?)\\s*(?<unit2>mg|g|克)\\s*[:：=,，、;；]?\\s*(?<label2>${nutrientLabels})(?![\\u4e00-\\u9fa5])(?<loose>)`, 'gi');
 // 整餐热量区间：「550–650 kcal」「550~650 kcal」「550 到 650 kcal」；带「热量/能量」标签时单位可省（「热量 550–650」）。
 // 必须先于单值匹配并整段抽走，否则上限「650 kcal」会被当成单值、剩下的「550」会被当成克数。
 // 两个分支同名分组在 Node 22 的 V8 里是语法错误（Duplicate capture group name），第二支的上下限改叫 low2/high2。
@@ -253,8 +260,12 @@ export function extractNutrition(text) {
     const [key, value] = nutrientOf(match);
     if (total[key] != null) continue;
     total[key] = value;
-    // 只有第一个热量值算数：看它前后有没有约数词。
-    if (key === 'kcal' && (hedgeBefore.test(rest.slice(0, match.index)) || hedgeAfter.test(rest.slice(match.index + match[0].length)))) estimate.hedged = true;
+    // 只有第一个热量值算数：看它前后有没有约数词。约数符号可以落在匹配段里（「热量≈322kcal」），所以按数值在段内的位置取前后。
+    if (key === 'kcal') {
+      const kcalText = match.groups.kcalA ?? match.groups.kcalB;
+      const at = match.index + match[0].indexOf(kcalText);
+      if (hedgeBefore.test(rest.slice(0, at)) || hedgeAfter.test(rest.slice(match.index + match[0].length))) estimate.hedged = true;
+    }
   }
   if (!used.length && total.kcal == null) return { text: source, total: null, estimate: null };
   let body = '';
@@ -267,7 +278,7 @@ export function extractNutrition(text) {
 const prefix = /^\s*(?:\d{4}-\d{1,2}-\d{1,2}\s*)?(?:\d{1,2}:\d{2}\s*)?(?:饮食|早餐|午餐|晚餐|加餐)?\s*[／/]?\s*(?:饮食|早餐|午餐|晚餐|加餐)?\s*[：:]\s*/;
 const fraction = /(\d)\s*[\/／]\s*(\d)/g;
 // 「和」夹在两个汉字之间是并列（「炒菜和米饭」），不是名称的一部分；开头的「和牛」「和田枣」不拆。
-const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~…—·]+|(?<!\d)\/(?!\d)|(?<=[\u4e00-\u9fa5])和(?=[\u4e00-\u9fa5])/g;
+const separators = /[。．，,、；;＋+／｜|\n：:！!？?～~≈…—·]+|(?<!\d)\/(?!\d)|(?<=[\u4e00-\u9fa5])和(?=[\u4e00-\u9fa5])/g;
 // 语气词、口头语、时态助词：整段删掉，不参与食物名（「嗯 1/3 份儿包菜」的「嗯」不是食物）。
 // 约数词、餐次与时段词（「午餐 5 只虾」「中午吃了炒菜和米饭，约 600 kcal」「今天吃了鲷鱼烧」）同理：不是食物，也不带份量。
 const noise = /嗯|啊|呃|呢|吧|嘛|哦|噢|唉|哎|了|的|大概|差不多|大约|左右|其实|然后|最后|还有|另外|再加|加了|剩余|再来|吃了|喝了|吃点|吃些|喝点|喝些|约|估计|大致|早饭|午饭|早餐|午餐|晚餐|加餐|夜宵|早上|中午|下午|晚上|上午|凌晨|傍晚|今天|昨天|明天|后天|前天|刚才|现在/g;
@@ -303,6 +314,8 @@ function cleanName(raw) {
     vague ||= vagueWords.has(word);
   }
   name = name.replace(edgePunctuation, '');
+  // 并列/追加的连词落在名字尾巴上（「8 个虾仁 加一个餐包」切出「虾仁加」）：两个字以上才剥，单字「和」不当名字。
+  name = name.replace(/^(.{2,})(?:加|和|与|跟|及)$/, '$1');
   return { name: bare(name).replace(/^的|的$/g, '').trim(), vague };
 }
 
