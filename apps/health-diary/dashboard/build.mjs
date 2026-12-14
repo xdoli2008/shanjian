@@ -412,6 +412,7 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
     const base = atOrBefore(t0, 10);
     if (base === null || !win.length) continue;
     const pk = firstMax(win);
+    const lo = firstMin(win);
     const hs = {};
     for (const k of [1, 2, 3, 4]) hs[`h${k}`] = fOrNull(atOrBefore(t0 + k * HOUR, 15));
     const rise = win.find(([, v]) => v >= base + 0.3) ?? null;
@@ -426,7 +427,7 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
       }
     }
     const shape = peaks.length <= 1 ? '单峰' : (peaks.length === 2 ? '双峰' : `多峰 ×${peaks.length}`);
-    meals.push({ d: m.d, t: hhmm(t0), slot: m.slot, base: F(pyRound(base, 1)), peak: F(pyRound(pk[1], 1)), peakAt: hhmm(pk[0]),
+    meals.push({ d: m.d, t: hhmm(t0), slot: m.slot, base: F(pyRound(base, 1)), peak: F(pyRound(pk[1], 1)), peakAt: hhmm(pk[0]), mnAt: hhmm(lo[0]),
       amp: F(pyRound(pk[1] - base, 2)), lag: I(Math.floor((pk[0] - t0) / MIN)),
       riseAt: rise ? hhmm(rise[0]) : null, riseLag: rise ? I(Math.floor((rise[0] - t0) / MIN)) : null,
       fallAt: fall ? hhmm(fall[0]) : null, fallLag: fall ? I(Math.floor((fall[0] - t0) / MIN)) : null,
@@ -561,7 +562,8 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
     for (const m of meals) {
       if (m.d !== x.d) continue;
       row.meals[m.slot] = { t: m.t, pre: m.base, h1: m.h1, h2: m.h2, h3: m.h3, h4: m.h4, peak: m.peak, amp: m.amp, mx: m.peak,
-        mn: m.peak.value !== null && m.swing.value !== null ? F(pyRound(m.peak.value - m.swing.value, 1)) : null };
+        mn: m.peak.value !== null && m.swing.value !== null ? F(pyRound(m.peak.value - m.swing.value, 1)) : null,
+        mxAt: m.peakAt, mnAt: m.mnAt };
     }
     glance.push(row);
   }

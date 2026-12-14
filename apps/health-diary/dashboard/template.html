@@ -351,6 +351,7 @@ svg text { font-family: inherit; }
 .glance-value.missing, .glance-rise .missing { color: var(--missing); }
 .glance-extremes { display: inline-flex; gap: 12px; color: var(--secondary); font-size: 12px; white-space: nowrap; }
 .glance-extremes b { color: var(--ink); font-weight: 600; }
+.glance-extremes small { font-size: 11px; font-weight: 400; color: var(--secondary); }
 .glance-extremes b.is-best, .glance-rise b.is-best, .diet-rise.is-best { color: var(--excellent); }
 .glance-extremes b.is-high, .glance-rise b.is-high, .diet-rise.is-high { color: var(--hi); }
 .glance-extremes b.is-danger, .glance-rise b.is-danger, .diet-rise.is-danger { color: var(--lo); }
@@ -1763,7 +1764,7 @@ function glucoseGlance(day, previousDay) {
     return `<article class="glance-group${snack ? ' is-snack' : ''}">
       <div class="glance-head"><h3><span class="glance-tag">${label}</span>${meal ? `<time datetime="${day}T${meal.t}">${meal.t}</time>` : ''}</h3>
         <span class="glance-rise">升幅 <b class="${rise == null ? 'missing' : riseTier(rise)}" title="${rise == null ? '暂无数据' : `${RISE_TIER_LABEL[riseTier(rise)] ?? ''}`}">${rise == null ? '—' : `+${f1(rise)}`}</b></span></div>
-      ${meal?.mx == null ? '' : `<div class="glance-submeta"><span class="glance-extremes" title="本餐窗口内的最高与最低血糖"><span>最高 <b class="${bgTone(meal.mx, 'max')}" title="${f1(meal.mx)} mmol/L · ${BG_TONE_LABEL[bgTone(meal.mx, 'max')] ?? ''}">${f1(meal.mx)}</b></span><span>最低 <b class="${bgTone(meal.mn, 'min')}" title="${f1(meal.mn)} mmol/L · ${BG_TONE_LABEL[bgTone(meal.mn, 'min')] ?? ''}">${f1(meal.mn)}</b></span></span></div>`}
+      ${meal?.mx == null ? '' : `<div class="glance-submeta"><span class="glance-extremes" title="本餐窗口内的最高与最低血糖"><span>最高 <b class="${bgTone(meal.mx, 'max')}" title="${f1(meal.mx)} mmol/L · ${meal.mxAt ?? ''} · ${BG_TONE_LABEL[bgTone(meal.mx, 'max')] ?? ''}">${f1(meal.mx)}</b><small>（${meal.mxAt ?? '—'}）</small></span><span>最低 <b class="${bgTone(meal.mn, 'min')}" title="${f1(meal.mn)} mmol/L · ${meal.mnAt ?? ''} · ${BG_TONE_LABEL[bgTone(meal.mn, 'min')] ?? ''}">${f1(meal.mn)}</b>${meal.mn == null ? '' : `<small>（${meal.mnAt ?? '—'}）</small>`}</span></span></div>`}
       <dl class="glance-readings">${cells}</dl></article>`;
   }).join('');
   return `<section class="section glance" aria-label="血糖一览">${sectionHead('血糖一览', `${formatDate(day)} 周${dow(day)} · mmol/L`)}

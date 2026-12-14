@@ -96,6 +96,8 @@ node apps/health-diary/dashboard/build.mjs --compare <旧版.html>
 
 `testdata/parity-golden.txt` 是旧脚本的原版计算代码对一份合成输入生成的结果，`npm run test:diary` 每次都会把 `build.mjs` 的输出和它逐字节比一遍。
 
+2026-12-14 给血糖一览的餐次最高/最低值补时间点：`build.mjs` 在餐次记录和每日 `row.meals` 里新增 `mnAt`（窗口内最低值出现时刻，多个相同值取最早的一条，与日级 `mnAt` 口径一致）和 `mxAt`（即原 `peakAt`）。旧脚本没有这两个字段，金标准已按新输出同步更新——曾逐字节验证过除这 20 处新增外与旧金标准完全一致，其余口径未动。
+
 ## 改模板
 
 `template.html` 里 `window.__D = {};` 是占位。改页面样式或脚本直接改模板，只要保留这一行（它是构建的替换锚点）；改完跑 `npm run diary:dash`。
