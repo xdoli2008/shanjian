@@ -1,21 +1,21 @@
 #!/usr/bin/env node
-// 重建健康看板：血糖仪导出的 xlsx + 飞书（餐次记录 / 食物明细 / 每日总览 / 升糖记录 / 食物升糖档案）
+// 重建健康看板：飞书归档的血糖 xlsx + 飞书表格记录
 // → 算出页面要的 window.__D → 写进 template.html → dist/index.html。
 //
-// 用法：node apps/health-diary/dashboard/build.mjs [--data-dir <目录>] [--template <html>] [--out <html>] [--compare <html>]
-//   --data-dir  血糖仪导出的 xlsx 所在目录，默认 dashboard/data。目录里所有 *.xlsx 按文件名字典序读入合并，
-//               同一时间戳以后读到的为准（导出文件名带日期，正好是新文件覆盖旧文件）。
+// 用法：node apps/health-diary/dashboard/build.mjs [--template <html>] [--out <html>] [--compare <html>]
+//   飞书为唯一数据源，附件下载到临时目录解析后清理，不读取本地 Excel 目录。
 //   --template  页面模板，默认 dashboard/template.html。
 //   --out       输出文件，默认 dashboard/dist/index.html。
 //   --compare   另外把输出里的 window.__D 与这个 html 里的逐字节比对，只用来校验，不影响输出。
 //
 // 飞书走 ../feishu.mjs：按工作区绑定的多维表格（git config shanjian.feishu-base-url）和表名解析，不写死表 id。
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseGlucoseFile, records } from '../feishu.mjs';
+import { loadFeishuSource } from './source.mjs';
+import { summary } from './summary.mjs';
 
-const USAGE = `用法：node apps/health-diary/dashboard/build.mjs [--data-dir <目录>] [--template <html>] [--out <html>] [--compare <html>]`;
+const USAGE = `用法：node apps/health-diary/dashboard/build.mjs [--template <html>] [--out <html>] [--compare <html>]`;
 const here = dirname(fileURLToPath(import.meta.url));
 
 // ---------- 数值：沿用 Python 版 json.dumps 的写法 ----------
@@ -245,7 +245,7 @@ export function toMs(value) {
 }
 
 // ---------- 计算：输入原始行，输出 window.__D ----------
-export function compute({ samples, events, mealRows, foodRows, dayRows, archiveRows, glylogRows }) {
+export function compute({ samples, events, mealRows, foodRows, dayRows, archiveRows, glylogRows, profileRows = [] }) {
   // 1. 血糖采样与运动事件：同一时间戳保留最后读到的
   const seen = new Map();
   for (const [t, v] of samples) seen.set(t, v);
@@ -266,7 +266,19 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
   const firstMax = (pts) => pts.reduce((best, x) => (x[1] > best[1] ? x : best));
   const firstMin = (pts) => pts.reduce((best, x) => (x[1] < best[1] ? x : best));
   const sum = (values) => values.reduce((total, v) => total + v, 0);
-  const roundSum = (values, digits) => (values.length ? F(pyRound(sum(values), digits)) : I(0));
+  const knownNumber = (value) => {
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const total = (values, digits = 1) => {
+    const known = values.filter((value) => value !== null);
+    return known.length ? pyRound(sum(known), digits) : null;
+  };
+  const nutrientFields = { kcal: '热量（kcal）', carb: '碳水（g）', prot: '蛋白质（g）', fat: '脂肪（g）', fiber: '纤维（g）', cost: '本次成本（元）' };
+  const wholeFields = { kcal: '整餐热量录入（kcal）', carb: '整餐碳水录入（g）', prot: '整餐蛋白质录入（g）', fat: '整餐脂肪录入（g）', fiber: '整餐纤维录入（g）' };
+  const profile = profileRows[0] ?? {};
+  const overviewByDay = new Map(dayRows.map((row) => [String(row['日期'] || row['日记'] || row['日'] || '').slice(0, 10), row]));
 
   // 2. 飞书餐次与明细
   const foodsByMeal = new Map();
@@ -288,25 +300,27 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
     const slots = r['餐次'] || [];
     const det = foodsByMeal.get(r.record_id) || [];
     const foods = [];
-    let cost = 0;
     for (const f of det) {
-      const itemCost = num(f['本次成本（元）']);
-      cost += itemCost;
-      const qty = num(f['实际份量']), w = num(f['实际重量（g）']);
-      foods.push({ name: f['食物'] || '', qty: qty ? F(qty) : null, unit: f['份量单位'] || '', w: w ? F(w) : null,
-        kcal: F(num(f['热量（kcal）'])), carb: F(num(f['碳水（g）'])), prot: F(num(f['蛋白质（g）'])), fat: F(num(f['脂肪（g）'])), fiber: F(num(f['纤维（g）'])), cost: F(itemCost) });
+      foods.push({ name: f['食物'] || '', qty: fOrNull(knownNumber(f['实际份量'])), unit: f['份量单位'] || '', w: fOrNull(knownNumber(f['实际重量（g）'])),
+        ...Object.fromEntries(Object.entries(nutrientFields).map(([key, field]) => [key, fOrNull(knownNumber(f[field]))])) });
     }
-    mealList.push({ t: t0, d: daykey(t0), slot: slots.length ? slots[0] : '加餐', rid: r.record_id,
-      kcal: num(r['热量（kcal）']), carb: num(r['碳水（g）']), prot: num(r['蛋白质（g）']), fat: num(r['脂肪（g）']), fiber: num(r['纤维（g）']),
-      cost: pyRound(cost, 2), nDetail: det.length, foods, note: clip(r['豆包原文或备注'], 160) });
+    const nutrition = {}, partial = {};
+    for (const [key, field] of Object.entries(nutrientFields)) {
+      const values = det.map((food) => knownNumber(food[field]));
+      const whole = knownNumber(r[wholeFields[key]]);
+      nutrition[key] = key === 'cost' ? total(values, 2) : whole ?? knownNumber(r[field]) ?? total(values);
+      partial[key] = nutrition[key] !== null && whole === null && values.some((value) => value === null);
+    }
+    mealList.push({ t: t0, d: daykey(t0), slot: slots.length ? slots[0] : '加餐',
+      ...nutrition, partial, nDetail: det.length, foods });
   }
   mealList.sort((a, b) => a.t - b.t);
 
   const weightByDay = new Map();
   for (const r of dayRows) {
-    const d = r['日期'] || r['日'];
-    const w = r['体重（kg）'];
-    if (d && w) weightByDay.set(clip(d, 10), num(w));
+    const d = r['日期'] || r['日记'] || r['日'];
+    const w = knownNumber(r['体重（kg）']);
+    if (d && w !== null && w > 0) weightByDay.set(clip(d, 10), w);
   }
 
   // 3. 压迫低血糖（运动后迅速回落造成的）识别，这些采样不进统计
@@ -359,10 +373,6 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
       tbr2: F(pyRound(100 * count((v) => v < 3.0) / n, 2)), gmi: F(pyRound(3.31 + 0.02392 * (mg * 18.016), 2)),
       mn: F(pyRound(mn, 1)), mx: F(pyRound(mx, 1)), swing: F(pyRound(mx - mn, 1)) };
   };
-  // 101.2 kg 时的基础消耗 1969.5 kcal，按体重线性调整。
-  const BMR_BASE = 1969.5;
-  const bmrOf = (w) => (w === null ? null : pyRound(BMR_BASE * (w / 101.2), 1));
-
   const days = [];
   let curWeight = null;
   for (const d of dayKeys) {
@@ -380,24 +390,27 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
     if (weightByDay.has(d)) curWeight = weightByDay.get(d);
     rec.weight = fOrNull(weightByDay.get(d) ?? null);
     rec.weightUsed = fOrNull(curWeight);
-    const b = bmrOf(curWeight);
-    rec.bmr = fOrNull(b);
-    rec.tdee = b === null ? null : F(pyRound(b * 1.55, 1));
+    const overview = overviewByDay.get(d) ?? {};
+    rec.bmr = fOrNull(knownNumber(overview['基础代谢（kcal）']) ?? knownNumber(profile['基础代谢（kcal）']));
+    rec.activityFactor = fOrNull(knownNumber(profile['活动系数']));
+    rec.tdee = fOrNull(knownNumber(overview['全天总消耗（kcal）']));
+    rec.complete = overview['饮食已记完整'] === true || overview['饮食已记完整'] === 'true' || overview['饮食已记完整'] === 1 || overview['饮食已记完整'] === '1';
     const ms = mealList.filter((m) => m.d === d);
-    // Python 的 sum([]) 是整数 0，round(0, 1) 还是整数：没有餐次的日子这几项写成 0 而不是 0.0。
-    rec.intake = roundSum(ms.map((m) => m.kcal), 1);
-    rec.cost = roundSum(ms.map((m) => m.cost), 2);
+    rec.partial = {};
+    for (const [key, from] of Object.entries({ intake: 'kcal', cost: 'cost', carb: 'carb', prot: 'prot', fat: 'fat', fiber: 'fiber' })) {
+      const values = ms.map((m) => m[from]);
+      rec[key] = fOrNull(total(values, key === 'cost' ? 2 : 1));
+      rec.partial[key] = rec[key] !== null && ms.some((m) => m[from] === null || m.partial[from]);
+    }
+    const fullIntake = knownNumber(overview['全天摄入（kcal）']);
+    if (rec.complete && fullIntake !== null) { rec.intake = F(fullIntake); rec.partial.intake = false; }
     rec.mealsCount = I(ms.length);
     rec.mealsWithDetail = I(ms.filter((m) => m.nDetail > 0).length);
-    rec.mealSlots = ms.map((m) => ({ slot: m.slot, time: hhmm(m.t), rid: m.rid, kcal: F(m.kcal), carb: F(m.carb), prot: F(m.prot), fat: F(m.fat), fiber: F(m.fiber), cost: F(m.cost), foods: m.foods }));
-    rec.carb = roundSum(ms.map((m) => m.carb), 1);
-    rec.prot = roundSum(ms.map((m) => m.prot), 1);
-    rec.fat = roundSum(ms.map((m) => m.fat), 1);
-    rec.fiber = roundSum(ms.map((m) => m.fiber), 1);
+    rec.mealSlots = ms.map((m) => ({ slot: m.slot, time: hhmm(m.t), kcal: fOrNull(m.kcal), carb: fOrNull(m.carb), prot: fOrNull(m.prot), fat: fOrNull(m.fat), fiber: fOrNull(m.fiber), cost: fOrNull(m.cost), partial: m.partial, foods: m.foods }));
     const ex = EV.filter((e) => e.end && daykey(e.t) === d);
-    rec.activityKcal = ex.length ? F(pyRound(sum(ex.map((e) => num(e.energy))), 1)) : null;
-    rec.deficit = rec.tdee !== null && ms.length
-      ? F(pyRound(rec.tdee.value + (rec.activityKcal ? rec.activityKcal.value : 0) - rec.intake.value, 1)) : null;
+    rec.activityKcal = fOrNull(knownNumber(overview['活动热量（kcal）']) ?? total(ex.map((e) => knownNumber(e.energy))));
+    rec.deficit = rec.complete && rec.tdee !== null && rec.intake !== null && !rec.partial.intake
+      ? F(pyRound(rec.tdee.value - rec.intake.value, 1)) : null;
     days.push(rec);
   }
 
@@ -434,7 +447,7 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
       highDur: I(win.filter(([, v]) => v > HIGH).length * 3),
       peakHold: I(hold.length ? Math.floor((Math.max(...hold) - Math.min(...hold)) / MIN) : 0),
       swing: F(pyRound(Math.max(...win.map(([, v]) => v)) - Math.min(...win.map(([, v]) => v)), 1)),
-      shape, nPeaks: I(peaks.length), peaks: peaks.map((peak) => ({ t: peak.t, v: F(peak.v), min: I(peak.min) })), note: m.note, ...hs });
+      shape, nPeaks: I(peaks.length), peaks: peaks.map((peak) => ({ t: peak.t, v: F(peak.v), min: I(peak.min) })), ...hs });
   }
 
   // 6. 运动
@@ -442,14 +455,15 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
   for (const e of EV) {
     if (!e.end) continue;
     const a = near(e.t, 6), z = near(e.end, 6);
-    const energy = String(e.energy || '');
+    const energy = knownNumber(e.energy);
+    const after30 = near(e.end + 30 * MIN, 10), after60 = near(e.end + 60 * MIN, 10);
     exs.push({ d: daykey(e.t), t0: hhmm(e.t), t1: hhmm(e.end), mins: I(Math.floor((e.end - e.t) / MIN)), name: e.name || '运动',
       // 热量是纯数字才记，文字描述（「约 200」）留空。
-      kcal: /^\d+$/.test(energy.replace('.', '')) ? I(trunc(num(e.energy))) : null,
+      kcal: energy === null ? null : I(trunc(energy)),
       pre: a ? F(pyRound(a, 2)) : null, end: z ? F(pyRound(z, 2)) : null,
       drop: a && z ? F(pyRound(a - z, 2)) : null,
-      r30: z ? F(pyRound((near(e.end + 30 * MIN, 10) || 0) - z, 2)) : null,
-      r60: z ? F(pyRound((near(e.end + 60 * MIN, 10) || 0) - z, 2)) : null,
+      r30: z !== null && after30 !== null ? F(pyRound(after30 - z, 2)) : null,
+      r60: z !== null && after60 !== null ? F(pyRound(after60 - z, 2)) : null,
       pts: between(e.t - 40 * MIN, e.t + 180 * MIN).map(([t, v]) => [I(Math.floor((t - e.t) / MIN)), F(pyRound(v, 1))]) });
   }
 
@@ -573,8 +587,9 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
   for (const r of archiveRows) {
     const name = r['食物名称'];
     if (!name) continue;
-    gly.set(name, { n: I(trunc(num(r['观察次数']))), mn: F(pyRound(num(r['幅度下限（mmol/L）']), 2)), mx: F(pyRound(num(r['幅度上限（mmol/L）']), 2)),
-      med: F(pyRound(num(r['幅度中位数（mmol/L）']), 2)), s: I(trunc(num(r['单一食物次数']))), lag: I(trunc(num(r['平均起峰（分钟）']) || 0)) });
+    const lag = knownNumber(r['平均起峰（分钟）']);
+    gly.set(name, { n: I(trunc(num(r['观察次数']))), mn: fOrNull(knownNumber(r['幅度下限（mmol/L）'])), mx: fOrNull(knownNumber(r['幅度上限（mmol/L）'])),
+      med: fOrNull(knownNumber(r['幅度中位数（mmol/L）'])), s: I(trunc(num(r['单一食物次数']))), lag: lag === null ? null : I(trunc(lag)) });
   }
   const optional = (v, digits) => (v == null || v === '' ? null : F(pyRound(num(v), digits)));
   const glyLog = new Map();
@@ -592,8 +607,10 @@ export function compute({ samples, events, mealRows, foodRows, dayRows, archiveR
 
   const weightDays = [...weightByDay.keys()].sort();
   const latestWeight = weightDays.length ? weightByDay.get(weightDays[weightDays.length - 1]) : null;
-  const lost = pyRound(110 - (latestWeight ?? 110), 2);
-  const wt = { start: F(110.0), goal: F(100.0), now: fOrNull(latestWeight), lost: F(lost), pct: F(pyRound((110 - (latestWeight ?? 110)) / 110 * 100, 1)),
+  const startWeight = knownNumber(profile['起始体重（kg）']);
+  const goalWeight = knownNumber(profile['目标体重（kg）']);
+  const lost = startWeight !== null && latestWeight !== null ? pyRound(startWeight - latestWeight, 2) : null;
+  const wt = { start: fOrNull(startWeight), goal: fOrNull(goalWeight), now: fOrNull(latestWeight), lost: fOrNull(lost), pct: fOrNull(lost !== null && startWeight > 0 ? pyRound(lost / startWeight * 100, 1) : null),
     pts: weightDays.map((d) => [d, F(weightByDay.get(d))]), n: I(weightDays.length) };
   // 旧脚本按真值判断「这天有没有运动 / 体重」：activityKcal 为 0.0 的日子不算有运动。
   const cov = { total: I(days.length), bg: I(days.filter((x) => x.pts.length).length), meal: I(days.filter((x) => x.mealsWithDetail.value > 0).length),
@@ -633,15 +650,25 @@ export function render(template, data) {
   const match = DATA.exec(template);
   if (!match) throw new Error('模板里找不到 window.__D = {…};。');
   const start = match.index + match[0].indexOf('{');
-  return template.slice(0, start) + pyDumps(data) + template.slice(start + match[1].length);
+  return template.slice(0, start) + pyDumps(data).replaceAll('<', '\\u003c') + template.slice(start + match[1].length);
+}
+
+export async function buildPage(template, data, extra) {
+  const [theme, ...parts] = await Promise.all(['theme', 'references', 'food', 'body', 'insights', 'overview', 'home'].map(name => readFile(join(here, name + '.html'), 'utf8')));
+  const payload = JSON.stringify(extra).replaceAll('<', '\\u003c');
+  if (!template.includes('</body>')) throw new Error('模板中缺少 </body>，不能装入健康视图。');
+  if (!template.includes('</head>')) throw new Error('模板中缺少 </head>，不能装入显示主题。');
+  return render(template, data)
+    .replace('</head>', () => theme + '\n</head>')
+    .replace('</body>', () => '<script>window.SJ=' + payload + ';</script>\n' + parts.join('\n') + '\n</body>');
 }
 
 // ---------- 命令行 ----------
 const show = (v) => (v === null || v === undefined ? 'None' : pyFloatRepr(v));
 
 async function main(argv) {
-  const options = { dataDir: join(here, 'data'), template: join(here, 'template.html'), out: join(here, 'dist', 'index.html'), compare: null };
-  const names = { '--data-dir': 'dataDir', '--template': 'template', '--out': 'out', '--compare': 'compare' };
+  const options = { template: join(here, 'template.html'), out: join(here, 'dist', 'index.html'), compare: null };
+  const names = { '--template': 'template', '--out': 'out', '--compare': 'compare' };
   const args = [...argv];
   while (args.length) {
     const arg = args.shift();
@@ -651,31 +678,11 @@ async function main(argv) {
     options[names[arg]] = resolve(args.shift());
   }
 
-  const files = (await readdir(options.dataDir)).filter((name) => /\.xlsx$/i.test(name) && !name.startsWith('~$')).sort();
-  if (!files.length) throw new Error(`${options.dataDir} 里没有 xlsx。把血糖仪导出的文件放进去，或用 --data-dir 指定目录。`);
-  console.log('读取:', files);
-  const samples = [], events = [];
-  for (const name of files) {
-    let parsed;
-    try { parsed = await parseGlucoseFile(join(options.dataDir, name)); } catch (error) { throw new Error(`${name}：${error.message}`); }
-    for (const [at, value] of parsed.samples) samples.push([at, value]);
-    // 看板只用运动/活动事件；read-glucose.py 已把它们挑出来。
-    for (const e of parsed.exercises) events.push({ t: e.start, end: e.end, name: e.name, energy: e.energy });
-  }
-  const stamps = new Set(samples.map(([t]) => t));
-  if (!stamps.size) throw new Error(`${options.dataDir} 里的 xlsx 没有血糖采样。`);
-  console.log(`血糖采样 ${stamps.size}  运动 ${new Set(events.map((e) => e.t)).size}  ${daykey(Math.min(...stamps))} → ${daykey(Math.max(...stamps))}`);
-
-  const tables = [['餐次记录', 'mealRows', mealFields], ['食物明细', 'foodRows', foodFields], ['每日总览', 'dayRows', dayFields],
-    ['食物升糖档案', 'archiveRows', archiveFields], ['升糖记录', 'glylogRows', glyFields]];
-  const input = { samples, events };
-  for (const [table, key, projection] of tables) {
-    try { input[key] = await records(table, null, projection); } catch (error) { throw new Error(`读飞书「${table}」失败：${error.message}`); }
-  }
+  const input = await loadFeishuSource({ log: console.log });
   console.log(`飞书：餐次 ${input.mealRows.length}  明细 ${input.foodRows.length}  每日总览 ${input.dayRows.length}  升糖档案 ${input.archiveRows.length}  升糖记录 ${input.glylogRows.length}`);
 
   const D = compute(input);
-  const html = render(await readFile(options.template, 'utf8'), D);
+  const html = await buildPage(await readFile(options.template, 'utf8'), D, summary(input));
   await mkdir(dirname(options.out), { recursive: true });
   await writeFile(options.out, html, 'utf8');
   const pretty = (file) => relative(process.cwd(), file) || file;
@@ -685,7 +692,7 @@ async function main(argv) {
   console.log(`体重 ${D.wt.pts.map(([d, w]) => `['${d}', ${show(w.value)}]`).join(', ')}  覆盖 血糖${D.cov.bg.value} 饮食${D.cov.meal.value} 体重${D.cov.w.value} 运动${D.cov.ex.value} / ${D.cov.total.value}`);
   console.log('近期每日：');
   for (const x of D.days.slice(-4)) {
-    console.log(`  ${x.d} TIR ${show(x.tir.value)}% 峰值 ${show(x.mx.value)}@${x.mxAt} 摄入 ${show(x.intake.value)} 成本 ${show(x.cost.value)} 运动 ${show(x.activityKcal?.value ?? null)}`);
+    console.log(`  ${x.d} TIR ${show(x.tir.value)}% 峰值 ${show(x.mx.value)}@${x.mxAt} 摄入 ${show(x.intake?.value)} 成本 ${show(x.cost?.value)} 运动 ${show(x.activityKcal?.value ?? null)}`);
   }
 
   if (options.compare) {
@@ -702,13 +709,6 @@ async function main(argv) {
   }
   return 0;
 }
-
-// 飞书读哪些列。feishu.mjs 的默认投影是给健康日记用的，看板要多读 计入日记、蛋白质、脂肪 等，所以自己列。
-const mealFields = ['餐次', '进食时间', '热量（kcal）', '碳水（g）', '蛋白质（g）', '脂肪（g）', '纤维（g）', '豆包原文或备注', '计入日记'];
-const foodFields = ['食物', '所属餐次', '实际份量', '份量单位', '实际重量（g）', '热量（kcal）', '碳水（g）', '蛋白质（g）', '脂肪（g）', '纤维（g）', '本次成本（元）'];
-const dayFields = ['日期', '体重（kg）'];
-const archiveFields = ['食物名称', '观察次数', '幅度下限（mmol/L）', '幅度上限（mmol/L）', '幅度中位数（mmol/L）', '单一食物次数', '平均起峰（分钟）'];
-const glyFields = ['食物名称', '记录日期', '餐次', '升糖幅度（mmol/L）', '起始血糖（mmol/L）', '峰值血糖（mmol/L）', '起峰时间（分钟）', '实测份量', '观察条件', '本餐其他食物'];
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => { console.error(`错误：${error.message}`); process.exitCode = 1; });

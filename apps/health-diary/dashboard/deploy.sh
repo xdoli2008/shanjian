@@ -39,13 +39,43 @@ if ! grep -q 'window.__D={"days":\[' "$STAGE/index.html"; then
   exit 1
 fi
 
-# 不让浏览器缓存旧版本；搜索引擎不索引
+# 只检查内嵌数据；错误只报字段位置，不把健康原文或标识符打印到日志。
+node --input-type=module - "$STAGE/index.html" <<'NODE'
+import { readFile } from 'node:fs/promises';
+const html = await readFile(process.argv[2], 'utf8');
+const match = /window\.__D\s*=\s*(\{[\s\S]*?\});/.exec(html);
+if (!match) throw new Error('发布检查失败：没有找到看板数据。');
+const data = JSON.parse(match[1]);
+const forbidden = new Set(['record_id', 'file_token', 'base_token', 'table_id', '病情说明', '原备注', '豆包原文或备注', '数据来源和备注']);
+const failures = [];
+function inspect(value, path = 'window.__D') {
+  if (Array.isArray(value)) return value.forEach((item, index) => inspect(item, `${path}[${index}]`));
+  if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (forbidden.has(key)) failures.push(`${path}.${key} 含非展示字段`);
+      else inspect(item, `${path}.${key}`);
+    }
+  } else if (typeof value === 'string' && /\brec[A-Za-z0-9]{10,}\b/.test(value)) {
+    failures.push(`${path} 含飞书记录编号`);
+  }
+}
+inspect(data);
+const extra = /window\.SJ=(\{[\s\S]*?\});<\/script>/.exec(html);
+if (!extra || !html.includes('data-sj-ref')) throw new Error('缺少完整健康视图，请重新构建。');
+inspect(JSON.parse(extra[1]), 'window.SJ');
+if (failures.length) {
+  console.error(`发布检查失败：发现 ${failures.length} 处非展示数据。请从构建输出移除后重试。`);
+  console.error(failures.slice(0, 10).join('\n'));
+  process.exit(1);
+}
+NODE
+
+# 所有路径禁止缓存、搜索索引及传递来源网址。
 printf '%s\n' \
-  '/index.html' \
-  '  Cache-Control: no-cache, must-revalidate' \
-  '  X-Robots-Tag: noindex, nofollow' \
   '/*' \
-  '  Cache-Control: no-cache' > "$STAGE/_headers"
+  '  Cache-Control: no-store' \
+  '  X-Robots-Tag: noindex, nofollow, noarchive' \
+  '  Referrer-Policy: no-referrer' > "$STAGE/_headers"
 
 # wrangler 会卡在本机代理上，所以必须清掉 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY（含小写）再跑；
 # 并且离开仓库目录执行，免得 wrangler 读到仓库里的配置。

@@ -2,58 +2,73 @@
 <html lang="zh-Hans">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>血糖看板</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>膳笺 · 个人健康日记</title>
+<link rel="icon" href="data:,">
 <style>
 :root {
   color-scheme: light;
-  /* 实验室纸面与冷石板中性阶（单一色相倾斜，低饱和耐看） */
-  --paper: #f3f5f6;
-  --white: #ffffff;
-  --subtle: #f7f9fa;
-  --raised: #edf1f3;
-  --hover: #e6ecef;
-  --ink: #132934;
-  --muted: #465862;
-  --secondary: #62737d;
-  --line: rgba(19, 41, 52, 0.10);
-  --line-strong: rgba(19, 41, 52, 0.20);
-  --acc: #1f4454;
+  --canvas: #f6f5ee;
+  --paper: #fffefa;
+  --white: var(--paper);
+  --subtle: #f3f3ec;
+  --raised: #eeeee5;
+  --hover: #e6e7dd;
+  --ink: #172f2d;
+  --muted: #607069;
+  --secondary: var(--muted);
+  --line: #dedfd4;
+  --line-strong: #bdc8ba;
+  --jade: #117662;
+  --acc: var(--jade);
   /* 血糖语义色（仅用于数据含义） */
-  --hi: #b45309;
-  --hi-bg: #fef6ec;
-  --lo: #b82924;
-  --lo-bg: #fdf0ef;
-  --good: #344a55;
-  --excellent: #0f7a4d;
-  --excellent-bg: #edf8f2;
-  --missing: #9aa7b0;
+  --hi: #a55328;
+  --hi-bg: #f8eacd;
+  --lo: #b34442;
+  --lo-bg: #fae8e4;
+  --good: #416f65;
+  --excellent: var(--jade);
+  --excellent-bg: #e3f1e9;
+  --missing: #899186;
   --tip: rgba(19, 41, 52, 0.24);
-  /* 品牌主仪表屏（深青夜视底） */
-  --dark: #132934;
-  --dark-raised: #1a3542;
-  --dark-hover: #214252;
-  --dark-line: rgba(242, 248, 249, 0.14);
-  --dark-line-strong: rgba(242, 248, 249, 0.28);
-  --on-dark: #f2f8f9;
-  --axis: #9eb7be;
-  --trace: #edf5f7;
-  --chart-key-point: #4dd0e1;
-  --chart-band: #1c3846;
-  --chart-high: #f5b96b;
-  --chart-low: #f27b75;
-  --move: #9fb2be;
+  --dark: #214f49;
+  --dark-raised: var(--subtle);
+  --dark-hover: var(--hover);
+  --dark-line: var(--line);
+  --dark-line-strong: var(--line-strong);
+  --on-dark: #fffefa;
+  --axis: var(--muted);
+  --trace: var(--jade);
+  --chart-key-point: #117662;
+  --chart-band: #e3f1e9;
+  --chart-high: #bb692e;
+  --chart-low: #b34442;
+  --move: #188672;
   /* 字体与动效 */
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Consolas", "Liberation Mono", monospace;
+  --font-mono: Arial, var(--font-sans);
+  --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --shadow-sm: 0 1px 2px rgba(19, 41, 52, 0.05);
-  --shadow-float: 0 8px 24px rgba(19, 41, 52, 0.10);
+  --shadow-sm: 0 3px 10px #36392904;
+  --shadow-float: 0 10px 30px #172f2d16;
+}
+:root[data-mode=dark] {
+  color-scheme: dark;
+  --canvas: #101719; --paper: #1a2326; --white: var(--paper);
+  --subtle: #263134; --raised: #263134; --hover: #354145;
+  --ink: #f1f5ed; --muted: #a4b5b6; --secondary: var(--muted);
+  --line: #303d40; --line-strong: #5a706d; --jade: #c0f87e;
+  --hi: #ffb16d; --hi-bg: #43372a; --lo: #ffa19c; --lo-bg: #432f33;
+  --good: #b4d2c0; --excellent-bg: #2b3e31; --missing: #a0b3b0;
+  --tip: #718786; --dark: #c0f87e; --on-dark: #192319;
+  --trace: #c0f87e; --chart-key-point: #c0f87e; --chart-band: #2b3e31;
+  --chart-high: #ffb16d; --chart-low: #ffa19c; --move: #b6ee79;
+  --shadow-float: 0 10px 32px #0005;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  background: var(--paper);
+  background: var(--canvas);
   color: var(--ink);
   font: 400 14px/1.6 var(--font-sans);
   font-variant-numeric: tabular-nums;
@@ -70,7 +85,7 @@ button {
 }
 button:active:not(:disabled) { transform: scale(0.98); }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-::selection { color: var(--ink); background: #d6e4e8; }
+::selection { color: var(--ink); background: var(--excellent-bg); }
 .ico { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: middle; }
 .ico-sm { width: 14px; height: 14px; }
 .ico-xs { width: 12px; height: 12px; }
@@ -267,7 +282,7 @@ svg text { font-family: inherit; }
 .good { color: var(--good); }
 .detail, .label, .muted { color: var(--secondary); }
 .detail, .label { font-size: 12px; }
-.summary-top .detail { text-align: right; padding-bottom: 2px; white-space: nowrap; }
+.summary-top .detail { text-align: right; padding-bottom: 2px; white-space: normal; min-width: 0; }
 .tir-benchmark { display: block; font-size: 12px; }
 .ratio { display: flex; height: 8px; overflow: hidden; border-radius: 4px; background: var(--raised); }
 .ratio i { width: calc(var(--pct) * 1%); background: var(--mark); }
@@ -966,11 +981,120 @@ button.diet-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -
   .tip-icon { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; }
   [hidden] { display: none !important; }
 }
+/* 健康日记主题与血糖仪表 */
+.shell { width: min(1240px, 91%); }
+.top { background: transparent; border-bottom: 0; }
+.topin { padding: 12px 0; min-height: 64px; gap: 14px; flex-wrap: wrap; }
+.top .brand { display: none; }
+.top .coverage { font-family: var(--font-sans); font-size: 13px; }
+.seg { border: 0; padding: 4px; background: var(--subtle); border-radius: 10px; }
+.seg button { border-radius: 7px; min-height: 34px; padding-inline: 13px; }
+.seg button[aria-pressed=true], .meal-filter button[aria-pressed=true] { background: var(--jade); color: #fffefa; box-shadow: 0 1px 4px #0e20131c; }
+:root[data-mode=dark] :is(.seg button[aria-pressed=true], .meal-filter button[aria-pressed=true]) { color: #192319; }
+.compression-toggle, .export-button, .nav button { border-radius: 10px; min-height: 38px; background: var(--white); box-shadow: none; }
+.compression-toggle[aria-pressed=true] .compression-check { background: var(--jade); border-color: var(--jade); color: var(--white); }
+:root[data-mode=dark] .compression-toggle[aria-pressed=true] .compression-check { color: #192319; }
+.datebar { padding-block: 18px 22px; }
+.datebar h1 { font: 700 clamp(25px, 2.4vw, 32px)/1.4 var(--serif); letter-spacing: .015em; }
+.datebar .weekday { font-family: var(--font-sans); font-weight: 400; }
+#body { padding-bottom: 36px; }
+#body :is(.figure, .summary, .day-conclusion, .archive-panel, .energy-panel, .energy-period-chart, .diet-card, .table-wrap) { border-radius: 18px; box-shadow: var(--shadow-sm); }
+#body :is(.figure, .summary, .archive-panel) { padding: 23px 25px; }
+#body .section { margin-top: 22px; }
+.section-head { gap: 12px; margin-bottom: 15px; }
+.section-head h2, .summary h2 { font-size: 18px; font-weight: 650; }
+.section-head > span { white-space: normal; text-align: right; line-height: 1.6; }
+.figure {
+  --on-dark: var(--ink);
+  color: var(--ink); background: var(--white);
+  border: 1px solid var(--line); border-radius: 18px;
+}
+.figure h2 { color: var(--ink); font-size: 18px; }
+.figure .reset-zoom, .figure .agp-window, .figure .agp-compare button { background: var(--subtle); border-color: var(--line); border-radius: 10px; }
+.figure .agp-window button[aria-pressed=true] { color: var(--on-dark); background: var(--excellent-bg); }
+.figure .agp-window button[aria-pressed=true], .figure .agp-compare button[aria-pressed=true] { color: var(--jade); border-color: var(--line-strong); }
+.agp-card { --agp-outer: #aacdb440; --agp-inner: #83b79b66; --agp-risk: var(--hi); }
+:root[data-mode=dark] .agp-card { --agp-outer: #547b6445; --agp-inner: #8cae6e60; }
+.agp-stable { --mark: var(--jade); }
+.agp-mid { --mark: var(--hi); }
+.agp-wide { --mark: var(--lo); }
+.period-plot { --tir-good: #649784; --tir-warn: var(--hi); --tir-bad: var(--lo); }
+:root[data-mode=dark] .period-plot { --tir-good: #9dc777; }
+.ratio i.tir-tone.good { background: #a5bbab; }
+:root[data-mode=dark] .ratio i.tir-tone.good { background: #8fae79; }
+.period-line .ratio { height: 13px; border-radius: 5px; }
+.period-line { min-height: 34px; }
+.period-line time, .period-line b { color: var(--ink); }
+button.period-line:hover { background: var(--subtle); }
+.spark { color: var(--jade); }
+.spark .spark-band { fill: var(--excellent-bg); }
+.chart-tooltip, .tooltip { background: var(--white); color: var(--ink); border-color: var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-float); }
+.chart-tooltip-detail { color: var(--muted); border-color: var(--line); }
+.chart-tooltip .good { color: var(--jade); }
+.figure .tip { border-color: var(--line-strong); }
+.chart .event-label, .chart .threshold-label { stroke: var(--white); stroke-width: 3px; }
+.chart .meal-start-line { stroke: var(--line-strong); }
+.chart .comparison { stroke: var(--secondary); opacity: .55; }
+.chart .post-meal, .chart .peak-marker circle, .chart-guide-points circle { fill: var(--white); }
+.history-day { border-radius: 5px; }
+.history-day i { background: var(--history-fill, var(--excellent-bg)); }
+.legend { gap: 9px 20px; line-height: 1.65; }
+.day-conclusion { padding: 22px 25px; }
+.conclusion-state { font-size: 19px; }
+.day-conclusion .tir { font: 600 43px/1.1 Arial, var(--font-sans); letter-spacing: -.045em; }
+.metric .value { font-family: Arial, var(--font-sans); letter-spacing: -.025em; }
+.metric .label { font-size: 13px; }
+.day-summary .metric { padding-block: 16px; }
+.glance-group, .glance-dawn-bar, .meal, .exercise, .night { border-radius: 14px; background: var(--white); }
+.glance-value { font: 500 20px/1.3 Arial, var(--font-sans); }
+.shape, .low-event-badge, .diet-history-badge { border-radius: 6px; }
+.energy-section { --energy-intake: var(--jade); --energy-activity: var(--move); --energy-total: var(--ink); --energy-cost: var(--jade); --energy-gap: var(--lo); --energy-amber: var(--hi); --energy-ok: var(--jade); }
+.energy-key .energy-balance { background: var(--lo-bg); border-color: var(--lo); }
+.energy-plot-bars .energy-cost-bar { background: var(--jade); }
+.macro-bar .m-carb { background: var(--jade); }
+.macro-bar .m-prot { background: #7ca9bd; }
+.macro-bar .m-fat { background: #bb9a68; }
+.low-tbrs > div { border-radius: 12px; }
+.coverage-day::before { border-radius: 4px; }
+.weight-now strong, .low-tbr-value { font-family: Arial, var(--font-sans); font-weight: 600; letter-spacing: -.035em; }
+#chart-dialog { background: var(--white); color: var(--ink); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow-float); }
+#chart-dialog::backdrop { background: #091a1b70; backdrop-filter: blur(4px); }
+#chart-dialog .chart-action { background: var(--subtle); color: var(--ink); border-color: var(--line); border-radius: 9px; }
+#chart-dialog .zoom-head { border-color: var(--line); }
+:root[data-mode=dark] #chart-dialog { --on-dark: var(--ink); }
+@media (max-width: 1120px) { .shell { width: 94%; } }
+@media (max-width: 1024px) {
+  .topin { display: flex; flex-wrap: wrap; }
+  .top .coverage { flex-basis: 100%; order: -1; }
+  .scale-seg { margin-top: 0; flex: 1; }
+  .view-actions { margin-left: auto; }
+}
+@media (max-width: 810px) { .shell { width: 96%; } }
+@media (max-width: 767px) {
+  .top { position: relative; top: auto; z-index: 8; margin-bottom: 56px; }
+  .topin { display: flex; flex-wrap: nowrap; min-height: 44px; padding-block: 0; }
+  .top .coverage { flex: 1; order: 0; font-size: 12px; }
+  .top .view-actions { background: var(--canvas); padding-top: 5px; height: 56px; border-bottom: 0; }
+  .mobile-toolbar-toggle, .filter-trigger, .chart-action { background: var(--white); color: var(--ink); border-color: var(--line); border-radius: 9px; }
+  .mobile-toolbar-toggle { min-width: 38px; }
+  .datebar { padding-block: 14px 18px; }
+  .datebar h1 { font-size: 25px; }
+  #body :is(.figure, .summary, .archive-panel) { padding: 17px 16px; border-radius: 16px; }
+  #body .section { margin-top: 18px; }
+  .section-head h2, .figure h2, .summary h2 { font-size: 17px; }
+  .section-head { align-items: flex-start; }
+  .section-head > span { font-size: 11px; max-width: 60%; }
+  .day-conclusion { padding: 18px 16px; }
+  .day-conclusion .tir { font-size: 39px; }
+  .legend { gap: 7px 13px; font-size: 11px; }
+  .day-summary .metric { padding-block: 12px; }
+  #chart-dialog { border-radius: 18px; }
+}
+@media (max-width: 740px) { .shell { width: auto; margin-inline: 16px; } }
 </style>
 </head>
 <body>
 <header class="top"><div class="shell topin">
-  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--dark)"/><path d="M5.5 17h5.5l3.5-7.5 4.2 13 3.3-5.5H26.5" fill="none" stroke="var(--trace)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>血糖看板</div>
   <div class="coverage" id="coverage"></div>
   <div class="seg scale-seg" role="group" aria-label="血糖标尺"></div>
   <div class="view-actions">
@@ -1040,7 +1164,7 @@ const latest = DAYS.at(-1);
 const anchorDay = [...D.days].reverse().find(day => (day.cover ?? 0) >= 50)?.d ?? latest;
 let mode = 'day', anchor = anchorDay;
 let zoomRange = null, mealFilter = '早餐';
-let excludeCompression = true, dayStats, overallStats;
+let excludeCompression = false, dayStats, overallStats;
 
 const $ = selector => document.querySelector(selector);
 const mobileView = matchMedia('(max-width: 767px)');
@@ -1065,7 +1189,7 @@ const LOW2 = 3.0, HIGH2 = 13.9;
 const SCALES = {
   dm: {label: '日常目标', range: '3.9–10.0', high: 10.0, tirExcellent: 90, tirCuts: [70, 50], conclusionCuts: [95, 70],
     tirLabels: {good: '达标', warn: '未达标', bad: '明显未达标'}},
-  normal: {label: '健康参考', range: '3.9–7.8', high: 7.8, tirExcellent: 96, tirCuts: [96, 75], conclusionCuts: [96, 75],
+  normal: {label: '研究对照', range: '3.9–7.8', high: 7.8, tirExcellent: 96, tirCuts: [96, 75], conclusionCuts: [96, 75],
     tirLabels: {good: '达到健康人群中位数', warn: '低于健康范围', bad: '明显低于健康范围'}}
 };
 const healthyRefs = {tar: '< 3%', tbr: '< 4%', mg: '5.0–6.5', sd: '< 1.0', cv: '≤ 36%', gmi: '5.0–5.6%'};
@@ -1076,7 +1200,7 @@ const excellentRules = {
   mg: ['≤', 7.0, ' mmol/L'], sd: ['≤', 1.0, ' mmol/L'], cv: ['≤', 20, '%'],
   gmi: ['≤', 6.5, '%'], swing: ['≤', 2.5, ' mmol/L']
 };
-// 各指标的优秀线随标尺切换（日常目标 / 健康参考两套口径）
+// 各指标的优秀线随标尺切换（日常目标 / 研究对照两套口径）
 const excellentByScale = {
   dm: {...excellentRules},
   normal: {tar: ['≤', 3, '%'], tar2: ['=', 0, '%'], tbr: ['=', 0, '%'], tbr2: ['=', 0, '%'],
@@ -1169,7 +1293,7 @@ const baseTips = {
   cv: 'CV = SD ÷ 均值 × 100%',
   mx: '最高值 = 区间内最大值\n多个相同值时取最早出现的一条',
   mn: '最低值 = 区间内最小值\n多个相同值时取最早出现的一条',
-  swing: '最大波动幅度 = 最高值 − 最低值\n通用建议 < 4.4 mmol/L\n本页三档按你的口径：< 3.9 达标 / 3.9–5.0 尚可接受 / > 5.0 特别不好',
+  swing: '最大波动幅度 = 最高值 − 最低值\n通用建议 < 4.4 mmol/L\n本页三档按你的口径：< 3.9 达标 / 3.9–5.0 尚可接受 / > 5.0 升幅较大',
   peak: '最高值 = 进食时刻至下一顿饭（最多 4 小时）区间内的最大值',
   amp: '升幅 = 最高值 − 餐前\n< 2.2：很好\n2.2 ≤ 升幅 < 3.0：良好\n3.0 ≤ 升幅 ≤ 4.0：能接受（轻度偏弱）\n> 4.0：不太好（炸膛）',
   shape: '形态 = 餐后到下一餐之间，与最高峰相差 1.0 mmol/L 以内的峰有几个\n单峰：只有一个主峰，吸收集中\n双峰 / 多峰：还有与主峰差不多高的其它峰，通常是分多次吃、混合餐（快碳先峰、脂肪蛋白后峰）、或餐后加餐',
@@ -1196,7 +1320,7 @@ const baseTips = {
 
 function buildTips() {
   const normal = scale === 'normal';
-  const reference = key => `\n健康范围参考 ${healthyRefs[key]}\n不是诊断标准，仅作对照，不作为个人治疗目标。`;
+  const reference = key => `\n研究对照 ${healthyRefs[key]}\n不是诊断标准，仅作对照，不作为个人治疗目标。`;
   const [dmGood, dmWarn, dmBad] = tirBands(SCALES.dm);
   const [normalGood, normalWarn, normalBad] = tirBands(SCALES.normal);
   return {
@@ -1204,8 +1328,8 @@ function buildTips() {
     agp: baseTips.agp + (normal ? `\n参考带 ${f1(LOW)}–${f1(HIGH)} mmol/L。不是诊断标准，仅作对照。` : ''),
     tir: `TIR = ${f1(LOW)} ≤ 血糖 ≤ ${f1(HIGH)} 的采样点 ÷ 纳入统计的采样点` +
       `\n日常目标基础分档：${dmGood} 达标（灰） / ${dmWarn} 未达标（琥珀） / ${dmBad} 明显未达标（红）` +
-      `\n健康参考基础分档：${normalGood} 灰 / ${normalWarn} 琥珀 / ${normalBad} 红` + (normal
-      ? '\nShah 等（2019）报告的健康人群中位数为 96%。75% 是本页的配色分界。健康参考仅作对照，不作为诊断标准或个人治疗目标。'
+      `\n研究对照基础分档：${normalGood} 灰 / ${normalWarn} 琥珀 / ${normalBad} 红` + (normal
+      ? '\nShah 等（2019）报告的健康人群中位数为 96%。75% 是本页的配色分界。研究对照仅作对照，不作为诊断标准或个人治疗目标。'
       : `\n日常分档参考 TIR 国际共识（2019）Table 3 的一般目标及老年／高危人群放宽目标。\nTIR 每提高 5% 即有临床意义的获益\n二级阈值：> ${f1(HIGH2)} 的时长应 < 5%`),
     tar: `TAR = 血糖 > ${f1(HIGH)} 的采样点 ÷ 纳入统计的采样点` + (normal
       ? `${reference('tar')}\nShah 等（2019）健康范围 研究中位数为 2.1%。\n高于上限的时长按每个采样点 3 分钟估算。`
@@ -1246,11 +1370,12 @@ function statsOf(days, preset) {
   const mn = Math.min(...pts), mx = Math.max(...pts);
   const timeAt = value => clock(inDay(points[pts.indexOf(value)][0]));
   return {
-    mg, sd, cv: 100 * sd / mg, gmi: 3.31 + 0.02392 * (mg * 18.016),
+    mg, sd, cv: 100 * sd / mg,
     tir, tar, tbr, tar2, tbr2,
     mn, mx, mnAt: timeAt(mn), mxAt: timeAt(mx), swing: glucoseDiff(mx, mn),
     ...preset,
-    // 健康参考使用另一条上限。覆盖率按实际收到的采样计算。
+    gmi: wornDays >= 14 && n >= 480 * wornDays * 0.7 ? 3.31 + 0.02392 * (mg * 18.016) : null,
+    // 研究对照使用另一条上限。覆盖率按实际收到的采样计算。
     ...(scale === 'normal' ? {tir, tar} : {}),
     // 零值优秀线使用未舍入的占比，避免把少量超限误判为零次。
     exactRangeRates: {tar2, tbr, tbr2},
@@ -1599,18 +1724,20 @@ function tirDistribution(st) {
         const {tir, mn, mx, n} = dayStats[day];
         const info = `${day} · TIR ${f1(tir)}% · ${f1(mn)}–${f1(mx)} mmol/L · n=${number(n)}`;
         return `<button type="button" class="history-day" data-jump-day="${day}" ${day === anchor ? 'aria-current="date"' : ''} title="${info}" aria-label="查看 ${info}">
-        <i style="--mark:${mx > HIGH ? '#d8913a' : '#cfd7dc'}"></i><i style="--mark:${mn < LOW ? 'var(--lo)' : '#cfd7dc'}"></i></button>`;
+        <i style="--history-fill:${mx > HIGH ? 'var(--hi)' : 'var(--excellent-bg)'}"></i><i style="--history-fill:${mn < LOW ? 'var(--lo)' : 'var(--excellent-bg)'}"></i></button>`;
       }).join('')}
     </div><div class="history-dates"><span>${shortDate(D.meta.first)}</span><span>${shortDate(D.meta.last)}</span></div></div>`;
 }
 
 function goal(key, value, tone = toneOf(key, value)) {
+  if (key === 'gmi' && value == null) return '<span class="muted">需 14 天且覆盖 ≥70%</span>';
   if (!tone) return '';
   const normal = scale === 'normal';
+  if (normal) return key === 'tir' ? '<span class="target">研究中位数 96% · 仅供对照</span>' : '';
   const reference = key === 'tir' ? `≥ ${SCALES[scale].tirCuts[0]}%` : (normal ? healthyRefs : dailyGoals)[key];
   const direction = key === 'mg' || key === 'gmi' ? '向参考区间靠近' : key === 'tir' ? '占比宜提高' : '数值宜降低';
   const status = tone === 'good' ? '达标' : normal ? `${tone === 'bad' ? '明显偏离 · ' : ''}${direction}` : '未达标';
-  return `<span class="target metric-tone ${tone}">${normal ? '健康范围参考' : '目标'} ${escapeHTML(reference)} · ${status}</span>`;
+  return `<span class="target metric-tone ${tone}">${normal ? '研究对照' : '目标'} ${escapeHTML(reference)} · ${status}</span>`;
 }
 
 function ratedMetric(label, value, key, format, unit, detail = '', {excellentValue = value, extraTip = ''} = {}) {
@@ -1621,7 +1748,7 @@ function ratedMetric(label, value, key, format, unit, detail = '', {excellentVal
 
 const swingTone = value => !Number.isFinite(value) ? '' : value < 3.9 ? 'good' : value <= 5.0 ? 'warn' : 'bad';
 const swingLabels = {
-  good: ['< 3.9', '达标'], warn: ['3.9–5.0', '尚可接受'], bad: ['> 5.0', '特别不好，需要留意']
+  good: ['< 3.9', '达标'], warn: ['3.9–5.0', '尚可接受'], bad: ['> 5.0', '升幅较大']
 };
 function swingRating(tone) {
   if (!tone) return '';
@@ -1691,7 +1818,7 @@ function summary(st, prev, windowStats) {
   const metrics = `<dl class="metric-grid">${tiles}</dl>`;
   const [healthyTir] = SCALES.normal.tirCuts;
   const [dailyTir] = SCALES.dm.tirCuts;
-  const benchmark = normal ? `<span class="tir-benchmark">${st.tir >= healthyTir ? '已达到健康范围中位数' : `差 ${f1(healthyTir - st.tir)} 个点`} · 对照日常目标 ${dailyTir}%</span>` : '';
+  const benchmark = normal ? `<span class="tir-benchmark">${st.tir >= healthyTir ? '已达到健康范围中位数' : `差 ${f1(healthyTir - st.tir)} 个点`}<br>对照日常目标 ${dailyTir}%</span>` : '';
   const heading = `<h2>${rangeLabel()}范围内 <span class="detail">TIR</span>${tip('tir', excellentTip('tir'))}</h2>`;
   const status = `<div class="detail">${goal('tir', st.tir, tirColor)}${benchmark}
     <span class="muted"> · ${number(st.n)} 个统计采样${tip('samples')}</span></div>`;
@@ -1776,6 +1903,8 @@ function glucoseGlance(day, previousDay) {
 const energyBalanceTone = value => value == null ? 'missing' : value < 0 ? 'surplus'
   : value > 800 ? 'red' : value >= 500 ? 'amber' : 'green';
 const energyBalanceLabel = value => value < 0 ? '盈余' : value > 0 ? '缺口' : '能量差额';
+const recordedLabel = (entry, key, label) => entry.partial?.[key] ? `已知部分${label}` : label;
+const nutritionValue = (entry, key, unit = 'g') => entry[key] == null ? '未记录' : `${f1(entry[key])} ${unit}${entry.partial?.[key] ? '（部分）' : ''}`;
 
 function energyWorkout(day, exercises) {
   const recorded = exercises.filter(e => e.kcal != null);
@@ -1789,7 +1918,7 @@ function energyWorkout(day, exercises) {
 function energyHero(day, workout) {
   const balance = day.deficit;
   const measures = [
-    {label: '已记录摄入', key: 'intake', value: day.intake, digits: 1},
+    {label: recordedLabel(day, 'intake', day.complete ? '全天摄入' : '已记录摄入'), key: 'intake', value: day.intake, digits: 1},
     {label: '运动消耗', key: 'activity', value: workout.kcal, digits: 0},
     {label: '全天总消耗', key: 'total', value: day.tdee, digits: 0},
     {label: energyBalanceLabel(balance), key: 'balance', value: balance == null ? null : Math.abs(balance), digits: 0}
@@ -1798,7 +1927,7 @@ function energyHero(day, workout) {
   const metrics = measures.map(({label, key, value, digits}) => {
     const formatted = value == null ? '' : value.toFixed(digits);
     return `<div class="energy-metric energy-${key}"${toneAttribute(key)}><dt>${label}</dt><dd>${value == null
-      ? `<span class="energy-unrecorded">${key === 'balance' ? '未记录摄入' : '未记录'}</span>`
+      ? `<span class="energy-unrecorded">${key === 'balance' ? '条件不足，暂不计算' : '未记录'}</span>`
       : `<strong>${formatted}</strong><small>kcal</small>`}</dd></div>`;
   }).join('');
   const segments = measures.filter(({value}) => value > 0).map(({key, value}) =>
@@ -1808,21 +1937,19 @@ function energyHero(day, workout) {
 }
 
 function energyBurn(day, {kcal, minutes, count, source}) {
-  const weightTip = day.weight == null ? tip('energyWeight', `${f1(day.weightUsed)} kg`) : '';
-  return `<div class="energy-burn"><h3>消耗估算</h3>
+  return `<div class="energy-burn"><h3>消耗与记录状态</h3>
     <div class="energy-formula">
       <span><small>基础代谢</small><strong>${f1(day.bmr)}</strong></span>
-      <span class="energy-factor">× 1.55 =</span>
-      <span><small>全天总消耗</small><strong>${day.tdee}</strong> <span class="energy-factor">kcal</span></span>
+      <span><small>全天总消耗</small><strong>${f1(day.tdee)}</strong> <span class="energy-factor">kcal</span></span>
     </div>
-    <p class="energy-weight">按 ${f1(day.weightUsed)} kg 估算${weightTip}</p>
+    <p class="energy-weight">${day.complete ? '当天饮食已确认记录完整' : '当天饮食尚未确认完整'}。全天总消耗采用飞书记录，运动热量不重复叠加。基础代谢为个人档案参考值。</p>
     <p class="energy-exercise">运动消耗${kcal == null ? ' · 未记录热量' : `（${source}） <strong>${kcal} kcal</strong>`}
       ${count ? ` · ${count} 次 · ${minutes} 分钟` : ''}</p></div>`;
 }
 
 function dayEnergy(day, exercises) {
   const workout = energyWorkout(day, exercises);
-  const costText = day.cost > 0 ? ` · 食物成本 ${f2(day.cost)} 元` : '';
+  const costText = day.cost != null ? ` · ${recordedLabel(day, 'cost', '食物成本')} ${f2(day.cost)} 元` : ' · 成本未记录';
   return `<section class="section energy-section">${sectionHead('能量与花费', `${formatDate(day.d)}${costText}`)}
     <div class="energy-panel">${energyHero(day, workout)}${energyBurn(day, workout)}</div></section>`;
 }
@@ -1893,7 +2020,8 @@ const dietEnergy = value => value == null ? '—' : `${f1(value)} <small>kcal</s
 const dietChevron = `<span class="diet-chevron" aria-hidden="true">${ICONS.chevRight}</span>`;
 
 function dietMacroShare(entry) {
-  const c = (entry.carb ?? 0) * 4, p = (entry.prot ?? 0) * 4, f = (entry.fat ?? 0) * 9;
+  if (['carb', 'prot', 'fat'].some(key => entry[key] == null || entry.partial?.[key])) return '<p class="diet-history-note">营养数据未完整，暂不计算供能比例。</p>';
+  const c = entry.carb * 4, p = entry.prot * 4, f = entry.fat * 9;
   const total = c + p + f;
   if (total <= 0) return '';
   const pct = v => Math.round(100 * v / total);
@@ -1960,15 +2088,15 @@ function dietFood(food, id) {
   const row = `<span class="diet-food-title">${escapeHTML(dietFoodName(name))}${portion ? ` <span class="diet-food-amount">${escapeHTML(portion)}</span>` : ''}</span>
     <span class="diet-food-energy">${dietEnergy(food.kcal)}</span>
     <span class="diet-food-macros" aria-label="营养成分（克）"><span>${food.w == null ? '—' : `${food.w} g`}</span> ·
-      <span>碳 ${f1(food.carb)}</span> · <span>蛋 ${f1(food.prot)}</span> · <span>脂 ${f1(food.fat)}</span></span>`;
+      <span>碳 ${nutritionValue(food, 'carb')}</span> · <span>蛋 ${nutritionValue(food, 'prot')}</span> · <span>脂 ${nutritionValue(food, 'fat')}</span></span>`;
   if (!observations?.length) return `<li class="diet-food"><div class="diet-row">${row}</div></li>`;
   const indicator = `<span class="diet-food-gly">${dietChevron} <span class="diet-expand-label">升糖 ${observations.length} 次</span><span class="diet-collapse-label">收起</span></span>`;
   return `<li class="diet-food">${dietDisclosure(id, row + indicator, dietHistory(name, observations))}</li>`;
 }
 
-// 升幅四档：<2.2 最好 / <3 较好 / <4 偏高 / >=4 危险
+// 升幅四档：<2.2 最好 / <3 较好 / <4 偏高 / >=4 升幅较大
 const RISE_TIERS = [[2.2, 'is-best'], [3, 'is-mid'], [4, 'is-high']];
-const RISE_TIER_LABEL = { 'is-best': '< 2.2 最好', 'is-mid': '2.2–3.0 较好', 'is-high': '3.0–4.0 偏高', 'is-danger': '≥ 4.0 危险' };
+const RISE_TIER_LABEL = { 'is-best': '< 2.2 最好', 'is-mid': '2.2–3.0 较好', 'is-high': '3.0–4.0 偏高', 'is-danger': '≥ 4.0 升幅较大' };
 function riseTier(value) {
   if (value == null) return '';
   const hit = RISE_TIERS.find(([limit]) => value < limit);
@@ -1986,20 +2114,19 @@ const BG_TONE_LABEL = {'is-best': '在目标范围内', 'is-high': '超出目标
 const riseLegend = '<p class="rise-legend"><span style="--k:var(--excellent)">&lt; 2.2 最好</span>'
   + '<span style="--k:var(--secondary)">2.2–3.0 较好</span>'
   + '<span style="--k:var(--hi)">3.0–4.0 偏高</span>'
-  + '<span style="--k:var(--lo)">≥ 4.0 危险</span></p>';
+  + '<span style="--k:var(--lo)">≥ 4.0 升幅较大</span></p>';
 
 function dietCard(day, entry, meal, index) {
   const id = `diet-meal-${index}`;
   const foods = (entry.foods ?? []).map(dietFoodIdentity).sort((a, b) => (b.kcal ?? 0) - (a.kcal ?? 0));
-  const hasNutrition = foods.length || ['kcal', 'carb', 'prot', 'fat', 'fiber'].some(key => entry[key] > 0);
-  const grams = value => dietQuantity(hasNutrition ? value : null, 'g');
+  const grams = key => nutritionValue(entry, key);
   const dot = foods.some(food => food.observations?.length) ? '<span class="diet-dot" aria-hidden="true"></span>' : '';
   const rise = meal?.amp;
   const riseLabel = rise == null ? '—' : `${rise < 0 ? ICONS.arrowDown : ICONS.arrowUp}${rise < 0 ? '' : '+'}${f1(rise)}`;
   const row = `<span class="diet-meal-title">${escapeHTML(entry.slot)} <time datetime="${day}T${escapeHTML(entry.time)}">${escapeHTML(entry.time)}</time></span>
     <span class="diet-rise ${riseTier(rise)}" aria-label="升幅 ${rise == null ? '暂无数据' : `${signed(rise)} mmol/L`}" title="${rise == null ? '暂无数据' : `升幅 ${signed(rise)} mmol/L · ${RISE_TIER_LABEL[riseTier(rise)] ?? ''}`}">${riseLabel}</span>
-    <span class="diet-energy">${dietEnergy(hasNutrition ? entry.kcal : null)}${dot}${dietChevron}</span>
-    <span class="diet-macros">碳水 ${grams(entry.carb)} · 蛋白 ${grams(entry.prot)} · 脂肪 ${grams(entry.fat)}<span class="diet-fiber"> · 纤维 ${grams(entry.fiber)}</span></span>`;
+    <span class="diet-energy">${dietEnergy(entry.kcal)}${entry.partial?.kcal ? '（部分）' : ''}${dot}${dietChevron}</span>
+    <span class="diet-macros">碳水 ${grams('carb')} · 蛋白 ${grams('prot')} · 脂肪 ${grams('fat')}<span class="diet-fiber"> · 纤维 ${grams('fiber')}</span></span>`;
   const list = foods.length ? `<ul class="diet-food-list" role="list">${foods.map((food, i) => dietFood(food, `${id}-food-${i}`)).join('')}</ul>`
     : '<p class="diet-food-empty">无食物明细</p>';
   const content = `<div class="diet-columns">${dietGlucose(meal, entry)}<div class="diet-foods"><h4>食物清单</h4>${list}</div></div>`;
@@ -2020,10 +2147,8 @@ function mealSnapDetail(meal) {
     return escapeHTML(amount ? `${food.name} ${amount}` : food.name);
   });
   const overflow = sorted.length > 6 ? ` …等 ${sorted.length} 样` : '';
-  const hasNutrition = foods.length || kcal > 0;
-  const nutrient = value => f1(hasNutrition ? value : null);
-  const energy = hasNutrition && kcal != null ? `${f1(kcal)} kcal` : '—';
-  return `<div><div>${escapeHTML(slot)} ${escapeHTML(time)} · ${energy} · 碳水 ${nutrient(carb)} · 蛋白 ${nutrient(prot)} · 脂肪 ${nutrient(fat)}</div>
+  const energy = nutritionValue(entry, 'kcal', 'kcal');
+  return `<div><div>${escapeHTML(slot)} ${escapeHTML(time)} · ${energy} · 碳水 ${nutritionValue(entry, 'carb')} · 蛋白 ${nutritionValue(entry, 'prot')} · 脂肪 ${nutritionValue(entry, 'fat')}</div>
     <div>食物：${names.join(' · ') || '无食物明细'}${overflow}</div></div>`;
 }
 
@@ -2038,9 +2163,11 @@ function dayDiet(day) {
 }
 
 const weightKg = value => `${f1(value)} kg`;
-const weightProgress = ({start, now, goal}) => start === goal ? 0 : limit((start - now) / (start - goal), 0, 1);
-const weightChange = ({lost, pct}) => `${lost < 0 ? '已增' : '已减'} ${weightKg(Math.abs(lost))} · ${f1(Math.abs(pct))}%`;
+const weightProgress = ({start, now, goal}) => [start, now, goal].some(value => value == null) || start === goal ? null : limit((now - start) / (goal - start), 0, 1);
+const weightChange = ({lost, pct}) => lost == null || pct == null ? '起始体重待补充' : `${lost < 0 ? '已增' : '已减'} ${weightKg(Math.abs(lost))} · ${f1(Math.abs(pct))}%`;
 const weightGoalGap = ({now, goal}) => {
+  if (now == null) return '体重待测量';
+  if (goal == null) return '个人档案尚未设置目标';
   const gap = Math.round((now - goal) * 10) / 10;
   if (gap > 0) return `还差 ${weightKg(gap)} 到目标`;
   if (gap < 0) return `已低于目标 ${weightKg(-gap)}`;
@@ -2053,8 +2180,9 @@ function weightTrend({pts, goal, n}) {
   if (!pts?.length) return '';
   const ordered = [...pts].sort(([left], [right]) => left.localeCompare(right));
   const weights = ordered.map(([, kg]) => kg);
-  const lo = Math.min(goal, ...weights) - 0.5;
-  const hi = Math.max(goal, ...weights) + 0.5;
+  const bounds = goal == null ? weights : [...weights, goal];
+  const lo = Math.min(...bounds) - 0.5;
+  const hi = Math.max(...bounds) + 0.5;
   const w = 960, h = 104, left = 68, right = w - 32, top = 26, bottom = h - 24;
   const x = i => ordered.length === 1 ? (left + right) / 2 : left + i / (ordered.length - 1) * (right - left);
   const y = kg => bottom - (kg - lo) / (hi - lo) * (bottom - top);
@@ -2068,8 +2196,8 @@ function weightTrend({pts, goal, n}) {
       <text x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="11" fill="var(--secondary)">${shortDate(day)}</text></g>`;
   }).join('');
   return `<div class="weight-trend-wrap"><svg class="weight-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="体重实测记录，共 ${n} 次">
-    <path d="M${left},${goalY.toFixed(1)}H${right}" stroke="var(--excellent)" stroke-opacity="0.55" stroke-dasharray="4 4"/>
-    <text x="${left - 8}" y="${(goalY + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--excellent)">目标 ${f1(goal)}</text>
+    ${goal == null ? '' : `<path d="M${left},${goalY.toFixed(1)}H${right}" stroke="var(--excellent)" stroke-opacity="0.55" stroke-dasharray="4 4"/>
+    <text x="${left - 8}" y="${(goalY + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--excellent)">目标 ${f1(goal)}</text>`}
     ${ordered.length > 1 ? `<path d="${poly}" fill="none" stroke="var(--dark)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
     ${nodes}</svg></div>`;
 }
@@ -2079,7 +2207,7 @@ function weightPanel() {
   const {start, goal, now, n} = weight;
   return `<section class="section archive-panel weight-panel" aria-label="体重">${sectionHead('体重', `全期 · n=${n}`)}
     <div class="weight-endpoints"><span>起始 <strong>${weightKg(start)}</strong></span><span>目标 <strong>${weightKg(goal)}</strong></span></div>
-    <div class="weight-track" style="--weight-progress:${weightProgress(weight) * 100}%" aria-hidden="true"><i class="weight-dot"></i></div>
+    ${weightProgress(weight) == null ? '' : `<div class="weight-track" style="--weight-progress:${weightProgress(weight) * 100}%" aria-hidden="true"><i class="weight-dot"></i></div>`}
     <div class="weight-values"><span class="weight-now">现在 <strong>${f1(now)}</strong> kg</span>
       <div class="weight-change"><strong>${weightChange(weight)}</strong><span class="muted">${weightGoalGap(weight)}</span></div></div>
     ${weightTrend(weight)}
@@ -2111,7 +2239,7 @@ function glyArchiveDrawer() {
       <td>${s.lag == null ? '—' : `${Math.round(s.lag)} 分`}</td></tr>`;
   }).join('');
   return `<details class="gly-archive"><summary><span>食物升糖档案 <span class="gly-archive-meta">· ${entries.length} 种食物 · ${totalObs} 次观测（按幅度中位降序）</span></span>${dietChevron}</summary>
-    <div class="gly-archive-body"><div class="archive-scroll"><table class="gly-archive-table">
+    <div class="gly-archive-body"><p class="archive-note">混合餐的升幅包含按碳水份额分摊的估计。请结合单一食物观测次数和实际份量查看，不能据此判断某种食物的独立作用。</p><div class="archive-scroll"><table class="gly-archive-table">
       <thead><tr><th scope="col">食物</th><th scope="col">观测次数</th><th scope="col">幅度中位 mmol/L</th><th scope="col">幅度区间</th><th scope="col">平均起峰</th></tr></thead>
       <tbody>${rows}</tbody></table></div></div></details>`;
 }
@@ -2281,7 +2409,7 @@ function lowEventPanel() {
     ${rows ? `<div class="low-event-table-wrap" role="region" aria-label="低血糖事件明细" tabindex="0"><table class="low-event-table">
       <thead><tr>${['时间', '最低值', '持续', '回升幅度 · 速度', '采样数', '标记'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody></table></div>` : '<p class="empty">全期未记录低血糖事件</p>'}
-    <p class="low-event-note">开启开关时，统计会排除疑似压迫点（默认开启），曲线上的点和低血糖事件仍然保留。原始记录保持完整，疑似传感器受压造成的虚低仅从统计中剔除。<br>
+    <p class="low-event-note">开启开关时，统计会排除疑似压迫点（默认关闭），曲线上的点和低血糖事件仍然保留。原始记录保持完整，疑似传感器受压造成的虚低仅从统计中剔除。<br>
       回升速度 ≥ ${LOW_RECOVERY_RATE} mmol/L/h 的低值事件标为疑似压迫。单点事件的 0 分表示首末采样时刻相同，实际持续时间未知。</p>
   </section>`;
 }
@@ -2417,7 +2545,7 @@ function agpPlot(width) {
   const annotations = markers.map(({xx, cx, title, range, color}, i) => {
     const labelTop = 1 + (stagger ? i * (labelHeight + 4) : 0);
     return `<g class="agp-annotation"><path d="M${xx},${labelTop + labelHeight}V${bottom}" stroke="${color}" stroke-opacity=".72"/>
-      <rect x="${cx - labelWidth / 2}" y="${labelTop}" width="${labelWidth}" height="${labelHeight}" rx="5" fill="var(--dark)" stroke="${color}" stroke-opacity=".6"/>
+      <rect x="${cx - labelWidth / 2}" y="${labelTop}" width="${labelWidth}" height="${labelHeight}" rx="8" fill="var(--white)" stroke="${color}" stroke-opacity=".6"/>
       <text x="${cx}" y="${labelTop + 15}" text-anchor="middle" class="agp-note" fill="${color}">${title}</text>
       <text x="${cx}" y="${labelTop + 30}" text-anchor="middle" class="agp-range">${range}</text></g>`;
   }).join('');
@@ -2446,6 +2574,7 @@ function periodHeaderRef(key) {
   return ref ? `${normal ? '参考' : '目标'} ${ref}` : '';
 }
 function compactStatus(key, value, tone) {
+  if (scale === 'normal') return '';
   if (!tone) return '';
   if (key === 'swing') {
     const [range, label] = swingLabels[tone];
@@ -2567,32 +2696,32 @@ function energyPlot(points, max, unit, barFor) {
 }
 
 function energyComparisonBars(day, percent) {
-  if (day.intake <= 0) return ['', ''];
+  if (day.intake == null && day.tdee == null) return ['', '未记录摄入与全天消耗'];
   const balance = day.deficit;
   const lower = Math.min(day.intake, day.tdee);
   const distance = Math.abs(day.tdee - day.intake);
   const area = balance == null ? '' : `<i class="energy-gap-area energy-balance" data-tone="${energyBalanceTone(balance)}" style="--bar:${percent(distance)};--lower:${percent(lower)}"></i>`;
   const bars = `<div class="energy-pair" aria-hidden="true">${area}
-    <i class="energy-mark energy-intake" style="--bar:${percent(day.intake)}"></i>
-    <i class="energy-mark energy-total" style="--bar:${percent(day.tdee)}"></i></div>`;
+    ${day.intake == null ? '' : `<i class="energy-mark energy-intake" style="--bar:${percent(day.intake)}"></i>`}
+    ${day.tdee == null ? '' : `<i class="energy-mark energy-total" style="--bar:${percent(day.tdee)}"></i>`}</div>`;
   const gap = balance == null ? '' : `\n${energyBalanceLabel(balance)} ${Math.abs(balance)} kcal`;
-  return [bars, `已记录摄入 ${f1(day.intake)} kcal\n全天总消耗 ${day.tdee} kcal${gap}`];
+  return [bars, `${recordedLabel(day, 'intake', '已记录摄入')} ${f1(day.intake)} kcal\n全天总消耗 ${f1(day.tdee)} kcal${gap}\n${day.complete ? '饮食已确认完整' : '饮食未确认完整'}`];
 }
 
 function energyCostBar(day, percent) {
   const bar = day.runningCost > 0 ? `<i class="energy-cost-bar" style="--bar:${percent(day.runningCost)}" aria-hidden="true"></i>` : '';
-  return [bar, `当日食物成本 ${f2(day.cost)} 元\n累计花费 ${f2(day.runningCost)} 元`];
+  return [bar, `${recordedLabel(day, 'cost', '当日食物成本')} ${f2(day.cost)} 元\n累计已知花费 ${f2(day.runningCost)} 元`];
 }
 
 function periodEnergy(days) {
-  let cents = 0;
+  let cents = 0, costDays = 0;
   const points = days.map(date => {
     const day = byDay[date];
-    cents += Math.round(day.cost * 100);
-    return {...day, runningCost: cents / 100};
+    if (day.cost != null) { cents += Math.round(day.cost * 100); costDays++; }
+    return {...day, runningCost: costDays ? cents / 100 : null};
   });
-  const recorded = points.filter(day => day.intake > 0);
-  const maxKcal = Math.max(1, Math.ceil(Math.max(0, ...recorded.map(day => Math.max(day.tdee, day.intake))) / 1000)) * 1000;
+  const recorded = points.filter(day => day.intake != null);
+  const maxKcal = Math.max(1, Math.ceil(Math.max(0, ...points.flatMap(day => [day.tdee, day.intake].filter(value => value != null))) / 1000)) * 1000;
   const totalCost = points.at(-1).runningCost;
   const maxCost = Math.max(1, Math.ceil(totalCost / 10)) * 10;
   return `<section class="section energy-section">${sectionHead('能量与花费')}
@@ -2603,11 +2732,11 @@ function periodEnergy(days) {
         <span class="energy-key"><i class="energy-balance"></i>缺口 / 盈余</span>
       </div></div>
       ${energyPlot(points, maxKcal, 'kcal', energyComparisonBars)}
-      <figcaption class="energy-chart-note">仅显示有食物明细的日子 · ${recorded.length}/${days.length} 天</figcaption>
+      <figcaption class="energy-chart-note">摄入有记录 ${recorded.length}/${days.length} 天 · 饮食已确认完整 ${points.filter(day => day.complete).length} 天 · 缺口仅计资料完整的日期</figcaption>
     </figure><figure class="energy-period-chart">
-      <div class="energy-plot-header"><h3>累计食物花费</h3><strong class="energy-cost-total">${f2(totalCost)} <small>元</small></strong></div>
+      <div class="energy-plot-header"><h3>累计已知食物花费</h3><strong class="energy-cost-total">${f2(totalCost)} <small>元</small></strong></div>
       ${energyPlot(points, maxCost, '元', energyCostBar)}
-      <figcaption class="energy-chart-note">从本期第一天起逐日累加</figcaption>
+      <figcaption class="energy-chart-note">成本有记录 ${costDays}/${days.length} 天，按已知部分累加，未记录不按零处理</figcaption>
     </figure></div></section>`;
 }
 
@@ -2868,6 +2997,7 @@ function openChartZoom(trigger) {
 }
 
 function render() {
+  if (!scale || $('.top').hidden) return;
   const days = rangeDays();
   $('#formula').hidden = true;
   $('#lbl').innerHTML = mode === 'day'
@@ -2898,7 +3028,7 @@ const reportGray = '#51555b';
 const reportTones = {good: '#16794a', warn: '#a54c08', bad: '#b3261e', missing: reportGray};
 const reportKcal = value => value == null ? '—' : `${number(Math.round(value))} kcal`;
 const reportPercent = value => value == null ? '—' : `${f1(value)}%`;
-const reportCost = value => value > 0 ? `${f2(value)} 元` : '—';
+const reportCost = value => value == null ? '—' : `${f2(value)} 元`;
 
 function reportDrawing() {
   const ns = 'http://www.w3.org/2000/svg';
@@ -2956,6 +3086,7 @@ function reportCurve({draw, rect, text}, readings) {
 function reportMeals({text, rule}, meals) {
   rule(818);
   text(REPORT_MARGIN, 865, '今日饮食', 32, {weight: 700});
+  text(REPORT_RIGHT, 865, '营养单位 g · — 未记录 · * 部分已知', 18, {align: 'end', fill: reportGray});
   if (!meals.length) {
     text(REPORT_MARGIN, 916, '当日未记录餐次', 24, {fill: reportGray});
     return 956;
@@ -2964,10 +3095,11 @@ function reportMeals({text, rule}, meals) {
   const row = Math.min(69, 414 / meals.length);
   const mealSize = Math.min(26, row * 0.42);
   const foodSize = Math.min(21, row * 0.36);
-  meals.forEach(({slot, time, kcal, carb, prot, fat, cost, foods = []}, i) => {
+  meals.forEach(({slot, time, kcal, carb, prot, fat, cost, partial = {}, foods = []}, i) => {
     const y = 913 + i * row;
-    const recorded = foods.length || kcal > 0;
-    const macros = recorded ? `碳水 ${f1(carb)} · 蛋白 ${f1(prot)} · 脂肪 ${f1(fat)}` : '营养未记录';
+    const entry = {kcal, carb, prot, fat, partial};
+    const compact = key => `${f1(entry[key])}${partial[key] ? '*' : ''}`;
+    const macros = `碳 ${compact('carb')} · 蛋 ${compact('prot')} · 脂 ${compact('fat')}`;
     const listed = [...foods].sort((a, b) => (b.kcal ?? 0) - (a.kcal ?? 0)).slice(0, 4).map(food => {
       const name = dietFoodName(food.name);
       const amount = food.qty != null && food.unit ? `${food.qty} ${food.unit}` : food.w == null ? '' : `${food.w} g`;
@@ -2975,9 +3107,9 @@ function reportMeals({text, rule}, meals) {
     });
     if (foods.length > 4) listed.push(`等 ${foods.length - 4} 样`);
     text(REPORT_MARGIN, y, `${slot} ${time}`, mealSize, {weight: 700});
-    text(252, y, recorded && kcal != null ? `${f1(kcal)} kcal` : '—', mealSize);
-    text(443, y, macros, mealSize, {fill: reportGray});
-    text(REPORT_RIGHT, y, reportCost(cost), mealSize, {align: 'end'});
+    text(252, y, nutritionValue(entry, 'kcal', 'kcal'), mealSize);
+    text(443, y, macros, Math.min(mealSize, 22), {fill: reportGray});
+    text(REPORT_RIGHT, y, `${reportCost(cost)}${partial.cost ? '（部分）' : ''}`, mealSize, {align: 'end'});
     text(REPORT_MARGIN + 20, y + row * 0.41, listed.join(' · ') || '无食物明细', foodSize, {fill: reportGray});
   });
   return 908 + meals.length * row;
@@ -2999,11 +3131,13 @@ function reportWeight({rule, text, rect, draw}, y) {
   text(REPORT_MARGIN, y + 79, `起始 ${weightKg(start)}`, 24, {fill: reportGray});
   text(REPORT_RIGHT, y + 79, `目标 ${weightKg(goal)}`, 24, {align: 'end', fill: reportGray});
   const trackY = y + 101;
-  const progress = REPORT_CONTENT * weightProgress(weight);
-  rect(REPORT_MARGIN, trackY - 3, REPORT_CONTENT, 6, '#e0e3e6', 3);
-  rect(REPORT_MARGIN, trackY - 3, progress, 6, reportGray, 3);
-  rect(REPORT_RIGHT - 1, trackY - 10, 2, 20, reportGray);
-  draw('circle', {cx: REPORT_MARGIN + progress, cy: trackY, r: 9, fill: '#132934', stroke: '#fff', 'stroke-width': 2});
+  const progress = REPORT_CONTENT * (weightProgress(weight) ?? 0);
+  if (weightProgress(weight) != null) {
+    rect(REPORT_MARGIN, trackY - 3, REPORT_CONTENT, 6, '#e0e3e6', 3);
+    rect(REPORT_MARGIN, trackY - 3, progress, 6, reportGray, 3);
+    rect(REPORT_RIGHT - 1, trackY - 10, 2, 20, reportGray);
+    draw('circle', {cx: REPORT_MARGIN + progress, cy: trackY, r: 9, fill: '#132934', stroke: '#fff', 'stroke-width': 2});
+  }
   text(REPORT_MARGIN, y + 150, `现在 ${weightKg(now)}`, 35, {weight: 700});
   text(REPORT_RIGHT, y + 147, weightChange(weight), 28, {align: 'end', weight: 700});
   text(REPORT_RIGHT, y + 179, weightGoalGap(weight), 22, {align: 'end', fill: reportGray});
@@ -3030,12 +3164,12 @@ function dayReport(view, day) {
 
   rule(648);
   text(REPORT_MARGIN, 695, '能量与花费', 32, {weight: 700});
-  if (day.cost > 0) text(REPORT_RIGHT, 695, `食物成本 ${reportCost(day.cost)}`, 23, {align: 'end', fill: reportGray});
-  text(REPORT_MARGIN, 744, `已记录摄入 ${reportKcal(day.intake > 0 ? day.intake : null)}`, 27);
+  text(REPORT_RIGHT, 695, `${recordedLabel(day, 'cost', '食物成本')} ${reportCost(day.cost)}`, 23, {align: 'end', fill: reportGray});
+  text(REPORT_MARGIN, 744, `${recordedLabel(day, 'intake', day.complete ? '全天摄入' : '已记录摄入')} ${reportKcal(day.intake)}`, 27);
   text(550, 744, `运动消耗 ${reportKcal(workout.kcal)}`, 27);
   text(REPORT_MARGIN, 785, `全天总消耗 ${reportKcal(day.tdee)}`, 27);
   const balance = day.deficit == null ? null : Math.abs(day.deficit);
-  text(550, 785, `${energyBalanceLabel(day.deficit)} ${reportKcal(balance)}`, 27);
+  text(550, 785, day.deficit == null ? '资料不完整，差额暂不计算' : `${energyBalanceLabel(day.deficit)} ${reportKcal(balance)}`, 27);
 
   const meals = [...mealSlotsFor(day)].sort((a, b) => a.time.localeCompare(b.time));
   const workoutY = reportMeals(view, meals);
@@ -3086,12 +3220,14 @@ function periodReport(view, days) {
     }
   }
   const energyY = barsY + 50;
-  const intakeDays = days.filter(day => day.intake > 0);
+  const intakeDays = days.filter(day => day.intake != null);
+  const burnDays = days.filter(day => day.tdee != null);
+  const costDays = days.filter(day => day.cost != null);
   const balanced = days.filter(day => day.deficit != null);
   // 摄入缺失的日期只计全天消耗，缺口由已有的逐日记录累加。
   const sum = (entries, key) => entries.reduce((total, entry) => total + (entry[key] ?? 0), 0);
-  const balance = sum(balanced, 'deficit');
-  const cost = days.reduce((cents, day) => cents + Math.round((day.cost ?? 0) * 100), 0) / 100;
+  const balance = balanced.length ? sum(balanced, 'deficit') : null;
+  const cost = costDays.length ? costDays.reduce((cents, day) => cents + Math.round(day.cost * 100), 0) / 100 : null;
   const workouts = days.map(day => energyWorkout(day, exBy[day.d] || []));
   const workout = {count: sum(workouts, 'count'), minutes: sum(workouts, 'minutes'),
     kcal: workouts.some(day => day.kcal != null) ? sum(workouts, 'kcal') : null};
@@ -3100,9 +3236,9 @@ function periodReport(view, days) {
   text(REPORT_MARGIN, energyY + 49, '期间合计', 32, {weight: 700});
   const metrics = [
     ['已记录摄入', reportKcal(intakeDays.length ? sum(intakeDays, 'intake') : null)],
-    ['全天总消耗', reportKcal(sum(days, 'tdee'))],
+    ['已记录全天消耗', reportKcal(burnDays.length ? sum(burnDays, 'tdee') : null)],
     [energyBalanceLabel(balance), reportKcal(balanced.length ? Math.abs(balance) : null)],
-    ['食物成本', `${f2(cost)} 元`]
+    ['已知食物成本', reportCost(cost)]
   ];
   metrics.forEach(([name, value], i) => {
     const x = i % 2 === 0 ? REPORT_MARGIN : 550;
@@ -3110,7 +3246,7 @@ function periodReport(view, days) {
     text(x, y, name, 22, {fill: reportGray});
     text(x, y + 37, value, 33, {weight: 700});
   });
-  text(REPORT_MARGIN, energyY + 267, `摄入记录 ${intakeDays.length}/${days.length} 天 · 差额统计 ${balanced.length}/${days.length} 天`, 21, {fill: reportGray});
+  text(REPORT_MARGIN, energyY + 267, `摄入 ${intakeDays.length} 天 · 消耗 ${burnDays.length} 天 · 完整差额 ${balanced.length}/${days.length} 天 · 已知部分合计`, 21, {fill: reportGray});
   return reportWorkout(view, Math.max(1198, energyY + 318), '运动合计', workout);
 }
 
@@ -3378,8 +3514,10 @@ $('.scale-seg').innerHTML = Object.entries(SCALES).map(([key, {label, range}]) =
 const scaleButtons = [...document.querySelectorAll('.scale-seg button')];
 const viewButtons = [...document.querySelectorAll('.view-seg button')];
 const compressionToggle = $('#exclude-compression');
+compressionToggle.setAttribute('aria-pressed', 'false');
+compressionToggle.querySelector('.compression-check').replaceChildren();
 compressionToggle.querySelector('.compression-label').textContent = `排除疑似压迫 ${number(excludedSamples)} 点`;
-compressionToggle.dataset.tip = `传感器受压会读到虚低，压力解除后瞬间恢复。已排除 ${number(excludedSamples)} 个采样（共 ${number(totalSamples)} 个），涉及 ${number(compressionEvents)} 次事件。`;
+compressionToggle.dataset.tip = `传感器受压可能出现虚低。开启后排除 ${number(excludedSamples)} 个疑似采样（共 ${number(totalSamples)} 个），涉及 ${number(compressionEvents)} 次事件。`;
 
 const topBar = $('.top');
 const actions = $('.view-actions');
@@ -3469,12 +3607,13 @@ function setMode(nextMode) {
 
 function writeViewHash() {
   const url = new URL(location.href);
-  url.hash = [scale === 'normal' && 'healthy', mode !== 'day' && mode, agpWindow !== 'agpAll' && agpWindow].filter(Boolean).join('&');
+  url.hash = [scale === 'dm' ? 'dm' : 'healthy', mode !== 'day' && mode, agpWindow !== 'agpAll' && agpWindow].filter(Boolean).join('&');
   if (url.href !== location.href) window.history.pushState(null, '', url);
 }
 
 function readViewHash() {
   const parts = location.hash.slice(1).split('&');
+  if (['', 'home', 'food', 'bodyStats', 'insights'].includes(parts[0])) return;
   const nextMode = viewButtons.find(button => parts.includes(button.dataset.m))?.dataset.m ?? 'day';
   if (mode !== nextMode) setMode(nextMode);
   setScale(parts.includes('healthy') ? 'normal' : 'dm');

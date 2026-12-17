@@ -1,0 +1,454 @@
+<style>
+.sjo .heading{justify-content:space-between;margin:21px auto 17px;gap:20px}
+.sjo .heading h2{font:700 22px/1.5 var(--serif);letter-spacing:.015em}
+.sjo .heading .flex{gap:17px}
+.sjo .heading small{border-left:1px solid var(--line);padding-left:16px}
+.sjo .range{gap:16px}
+.sjo .period{color:var(--muted);font-family:Arial,var(--font);font-size:14px;white-space:nowrap}
+.sjo .switch{gap:2px;background:var(--surface);border-radius:10px;padding:4px;line-height:1.3}
+.sjo .switch button{padding:7px 13px;border-radius:7px;font-size:13px;white-space:nowrap;color:var(--muted)}
+.sjo .switch button:hover{color:var(--ink);background:var(--grid)}
+.sjo .switch button[aria-pressed=true]{background:var(--paper);color:var(--jade);box-shadow:0 1px 4px #0e20131c;font-weight:650}
+.sjo .heading .switch{background:var(--grid)}
+.sjo .heading button[aria-pressed=true]{background:var(--jade);color:white}
+[data-mode=dark] .sjo .switch button[aria-pressed=true]{background:var(--jade);color:#192319}
+.sjo .topgrid,.sjo .cards,.sjo .lower{display:grid;gap:18px;grid-template-columns:minmax(0,1.78fr) minmax(0,1fr)}
+.sjo .panel{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:21px 25px}
+.sjo .panel h2,.sjo .panel h3{font-size:17px;line-height:1.45;font-weight:650}
+.sjo .panel .cap{min-height:36px}
+.sjo .cap .switch button{font-size:12.5px;padding:6px 11px}
+.sjo .cap .switch{border-radius:9px}
+.sjo .metrics{display:flex;gap:32px;margin:13px 0 12px;align-items:center}
+.sjo .metric+.metric{border-left:1px solid var(--line);padding-left:32px}
+.sjo .metric small{display:flex;align-items:center;gap:11px}
+.sjo .metric strong,.sjo .cards strong{display:inline-block;font-size:39px;font-weight:600;line-height:1.14;margin-top:3px}
+.sjo .unit{font:normal 13px Arial,var(--font);color:var(--muted);margin-left:6px}
+.sjo .change{font:500 13px Arial,var(--font);color:var(--jade);background:var(--wash);padding:3px 7px;border-radius:6px;display:inline-flex;align-items:center;gap:3px}
+.sjo .change .icon{width:12px;height:12px}
+.sjo .chartbox{position:relative}
+.sjo .plot{display:block;width:100%;height:187px;touch-action:pan-y;overflow:visible;outline:none;cursor:crosshair}
+.sjo .plot text,.sjo .strip text{font-size:12px;fill:var(--muted);font-family:Arial,var(--font)}
+.sjo .guide{display:flex;align-items:center;gap:19px;font-size:12.5px;color:var(--muted);margin-top:9px}
+.sjo .guide span{display:inline-flex;gap:7px;align-items:center}
+.sjo .guide i{width:21px;height:0;border-top:2.5px solid var(--jade)}
+.sjo .guide span+span i{border-top:2px dashed var(--before)}
+.sjo .link{margin-left:auto;display:flex;gap:4px;align-items:center;color:var(--jade);font-size:13px}
+.sjo .link:hover{text-decoration:underline}
+.sjo .link .icon{height:15px;width:15px}
+.sjo .fly{position:absolute;z-index:5;top:4px;padding:10px 13px;background:var(--ink);color:var(--paper);box-shadow:0 6px 22px #0002;pointer-events:none;font-size:12px;border-radius:10px;line-height:1.8;white-space:nowrap}
+.sjo .gaugeBox{display:flex;flex-direction:column}
+.sjo .gauge{position:relative;flex:1;display:grid;place-items:center;min-height:210px;margin:2px 0 0}
+.sjo .gauge svg{width:265px;max-width:100%}
+.sjo .inside{position:absolute;text-align:center;top:33%}
+.sjo .inside strong{font-size:45px;font-weight:600;letter-spacing:-.055em}
+.sjo .inside strong span{font-size:22px;margin-left:3px}
+.sjo .inside p{font-size:12.5px;color:var(--jade);margin-top:4px}
+.sjo .inside small{display:block;margin-bottom:1px;font-size:12px}
+.sjo .slices{display:flex;justify-content:space-evenly;border-top:1px solid var(--line);padding-top:16px;text-align:center}
+.sjo .slices>div{flex:1}
+.sjo .slices>div+div{border-left:1px solid var(--line)}
+.sjo .slices small{display:flex;align-items:center;gap:6px;justify-content:center;font-size:12.5px}
+.sjo .slices small:before{content:'';width:7px;height:7px;background:var(--p);border-radius:50%}
+.sjo .slices b{font-size:21px;display:block;margin-top:5px;letter-spacing:-.025em}
+.sjo .slices b span{font-size:14px;margin-left:1px}
+.sjo .help{color:var(--muted);display:inline-flex;vertical-align:middle}
+.sjo .help .icon{width:16px}
+.sjo .cards{grid-template-columns:repeat(3,1fr);margin:18px 0}
+.sjo .cards .panel{padding:20px 22px;text-align:left;transition:border-color .2s,transform .2s}
+.sjo .cards .panel:hover{border-color:var(--tone);transform:translateY(-2px);color:var(--ink)}
+.sjo .cards .flex{font-weight:600;font-size:16px;gap:9px}
+.sjo .badge{background:color-mix(in srgb,var(--tone) 10%,var(--paper));color:var(--tone);padding:7px;border-radius:10px}
+.sjo .badge .icon{width:18px;height:18px}
+.sjo .cards strong{font-size:33px;margin:0}
+.sjo .cards .row>svg{color:var(--muted);width:16px}
+.sjo .carddata{display:grid;grid-template-columns:auto 1fr;align-items:end;gap:10px;margin-top:12px}
+.sjo .carddata small{display:block;font-size:12px;margin-top:6px}
+.sjo .strip{width:100%;height:59px;overflow:visible}
+.sjo .lower{grid-template-columns:1.4fr 1fr;margin-top:18px}
+.sjo .lower .row,.sjo .drawer .row{gap:14px}
+.sjo .record{display:grid;grid-template-columns:50px auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line);font-size:14px}
+.sjo .record:last-child{border:0;padding-bottom:3px}
+.sjo .record .summary{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.sjo .record b{font-size:16px;letter-spacing:-.01em}
+.sjo .record .unit{font-size:12px}
+.sjo .record .time{font:14px Arial;color:var(--muted)}
+.sjo .lower article+article p{line-height:1.85}
+.sjo .note{display:flex;gap:13px;align-items:flex-start;margin-top:18px}
+.sjo .note .icon{flex:none;margin-top:3px;color:var(--jade)}
+.sjo .note p{font-size:14px}
+.sjo .note small{display:block;margin-top:4px}
+.sjo .daybtn{display:flex;gap:14px;align-items:center}
+.sjo .daybtn button{width:28px;height:28px;display:grid;place-items:center;background:var(--surface);border-radius:50%}
+.sjo .daybtn .icon{width:15px}
+.sjo footer{padding:26px 0 35px;color:var(--muted);font-size:13px}
+.sjo footer button{text-decoration:underline;text-underline-offset:4px}
+.sjo dialog{border:1px solid var(--line);border-radius:20px;padding:28px;background:var(--paper);color:var(--ink);width:min(540px,94vw);max-height:84dvh;margin:auto;overscroll-behavior:contain}
+.sjo dialog::backdrop{background:#091a1b70;backdrop-filter:blur(4px)}
+.sjo dialog h2{font:700 24px var(--serif)}
+.sjo dialog .close{padding:7px;background:var(--surface);border-radius:50%}
+.sjo .drawer{line-height:1.9}
+.sjo .drawer p,.sjo .drawer h3{margin-top:16px}
+.sjo .drawer .row{padding:12px 0;border-bottom:1px solid var(--line)}
+.sjo .drawer .summary{white-space:normal}
+.sjo .drawer b{font-size:17px}
+.sjo .drawer .more{font-size:13px;color:var(--muted)}
+@media(max-width:1120px){.sjo .wrap{width:94%}
+.sjo .panel{padding:18px}
+.sjo .topgrid{grid-template-columns:1.62fr 1fr;gap:14px}
+.sjo .cards,.sjo .lower{gap:14px;margin:14px 0}
+.sjo .cards .panel{padding:16px}
+.sjo .cap .switch button{padding:6px 8px}
+.sjo .metrics{gap:19px}
+.sjo .metric+.metric{padding-left:19px}
+.sjo .hero p{max-width:53%}
+.sjo .brand .word{display:none}
+.sjo .actions{gap:10px}
+.sjo nav{gap:25px}
+.sjo .record{gap:9px}
+}
+@media(max-width:940px){.sjo .topgrid{grid-template-columns:1fr 345px}
+.sjo .panel{padding:16px}
+.sjo .refresh{display:none}
+.sjo .hero p{font-size:14px}
+.sjo .cards strong{font-size:29px}
+.sjo .carddata{grid-template-columns:1fr}
+.sjo .strip{height:44px}
+.sjo .guide{gap:10px}
+.sjo .guide .dates{display:none}
+.sjo .metrics{gap:15px}
+.sjo .metric+.metric{padding-left:15px}
+.sjo .metric small{gap:6px}
+.sjo .metric strong{font-size:33px}
+.sjo .panel h2{font-size:16px}
+.sjo .lower{grid-template-columns:1fr 1fr}
+.sjo .cap .switch button{font-size:12px}
+.sjo .gauge svg{width:238px}
+.sjo .inside strong{font-size:40px}
+.sjo .mountains{width:64%;height:76%}
+.sjo .bar .wrap{height:62px}
+.sjo nav{gap:18px}
+}
+@media(max-width:810px){.sjo .topgrid{grid-template-columns:1fr 310px}
+.sjo .wrap{width:96%}
+.sjo .panel{padding:14px}
+.sjo .metric small{font-size:12px}
+.sjo .metric strong{font-size:30px}
+.sjo .metric+.metric{padding-left:12px}
+.sjo .metrics{gap:12px}
+.sjo .cap .switch button{padding:6px}
+.sjo .date{font-size:13px}
+.sjo .hero h1{font-size:29px}
+.sjo .actions{gap:4px}
+.sjo .bar nav button{gap:5px}
+.sjo .cap .flex{gap:5px}
+.sjo .cards .flex{font-size:15px}
+}
+@media(max-width:740px){.sjo .wrap{width:auto;margin-left:16px;margin-right:16px}
+.sjo .topgrid,.sjo .lower{grid-template-columns:100%}
+.sjo .bar .wrap{display:flex;justify-content:space-between;height:58px}
+.sjo .brand{font-size:21px;gap:6px}
+.sjo .brand svg{width:28px}
+.sjo .refresh{display:flex;font-size:12px}
+.sjo .theme{height:34px;width:34px}
+.sjo .theme .icon{width:17px}
+.sjo .actions{gap:12px}
+.sjo .bar nav{position:fixed;bottom:0;left:0;right:0;border-top:1px solid var(--line);background:var(--paper);height:calc(64px + env(safe-area-inset-bottom));gap:0;z-index:30;padding-bottom:env(safe-area-inset-bottom)}
+.sjo nav button{font-size:12px;flex:1;flex-direction:column;gap:3px!important}
+.sjo nav button:first-child:after{height:0}
+.sjo nav .icon{width:21px;height:21px}
+.sjo .hero .wrap{padding:21px 0 44px}
+.sjo .date{font-size:12px}
+.sjo .hero h1{font-size:clamp(24px,6.6vw,30px);margin:8px 0}
+.sjo .hero p{font-size:13px;line-height:1.8;max-width:70%}
+.sjo .hero p b{font-size:14px}
+.sjo .hero p span{display:block}
+.sjo .mountains{width:104%;height:55%;right:-12%;mask-image:linear-gradient(90deg,transparent 5%,#0004 42%,#000 69%)}
+.sjo .heading{margin:15px auto 13px;gap:4px}
+.sjo .heading h2{font-size:18px}
+.sjo .heading small{display:none}
+.sjo .heading .flex{gap:8px}
+.sjo .range{gap:8px}
+.sjo .period{font-size:12px}
+.sjo .heading .switch button{padding:7px 9px}
+.sjo .switch{padding:3px}
+.sjo .switch button{font-size:12px}
+.sjo .panel{border-radius:16px;padding:16px}
+.sjo .cap .switch button{padding:7px 9px}
+.sjo .panel .cap{min-height:31px}
+.sjo .plot{height:167px}
+.sjo .plot text{font-size:11px}
+.sjo .metric strong{font-size:31px}
+.sjo .metric .unit{font-size:12px}
+.sjo .metrics{gap:19px;margin:16px 0 10px}
+.sjo .metric+.metric{padding-left:18px}
+.sjo .change{font-size:12px;padding:3px 5px}
+.sjo .guide{margin-top:6px;font-size:12px;gap:15px}
+.sjo .guide i{width:15px}
+.sjo .link{font-size:12px}
+.sjo .gauge{min-height:185px}
+.sjo .gauge svg{width:239px}
+.sjo .gaugeBox .cap .switch button{padding:7px 10px}
+.sjo .slices{padding-top:12px}
+.sjo .cards{grid-template-columns:1fr}
+.sjo .carddata{grid-template-columns:auto 1fr;gap:28px;margin-top:6px}
+.sjo .strip{height:58px}
+.sjo .cards .panel{padding:15px 18px}
+.sjo .lower article+article p{font-size:13px}
+.sjo .record{font-size:13px;gap:9px;grid-template-columns:41px auto minmax(0,1fr) auto}
+.sjo .record .time{font-size:12px}
+.sjo .record b{font-size:14px}
+.sjo .daybtn{gap:10px}
+.sjo .daybtn button{width:26px;height:26px}
+.sjo .record .unit{font-size:11px}
+.sjo footer{padding:12px 0 94px;font-size:12px}
+.sjo footer.row{flex-wrap:wrap}
+.sjo .drawer .record{grid-template-columns:42px auto 1fr}
+.sjo .drawer .record .summary{grid-column:1/-1;grid-row:2}
+.sjo .drawer .record b{text-align:right}
+.sjo dialog{padding:20px}
+}
+@media(max-width:370px){.sjo .wrap{margin-left:11px;margin-right:11px}
+.sjo .panel{padding:13px}
+.sjo .metrics{gap:10px}
+.sjo .metric+.metric{padding-left:10px}
+.sjo .period{font-size:11px}
+.sjo .range{gap:5px}
+.sjo .daybtn{gap:7px}
+.sjo .actions{gap:8px}
+.sjo .cap .switch button{padding:7px 6px}
+}
+@media(prefers-reduced-motion:no-preference){.sjo .panel,.sjo .hero h1{animation:enter .32s ease-out both}
+}
+.sjo .inside strong{font-size:41px}
+.sjo .strip{max-width:236px;justify-self:end}
+.sjo .inside small{white-space:nowrap}
+.sjo .drawer .record .summary{overflow-wrap:anywhere}
+@media(max-width:940px){.sjo .inside strong{font-size:36px}
+}
+
+.sjo{font:14px/1.6 var(--font);color:var(--ink);font-variant-numeric:tabular-nums;min-width:0}.sjo *{box-sizing:border-box}.sjo h2,.sjo h3,.sjo p,.sjo figure{margin:0}.sjo svg{display:block}.sjo button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}.sjo button:hover{color:var(--jade)}.sjo button:focus-visible{outline:2px solid var(--jade);outline-offset:3px}.sjo button:disabled{opacity:.4;cursor:default}.sjo small{font-size:13px;color:var(--muted);font-weight:400}.sjo b,.sjo strong{font-family:Arial,var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.035em;line-height:1.12}.sjo .row,.sjo .flex,.sjo .switch,.sjo .range,.sjo .heading{display:flex;align-items:center;gap:10px}.sjo .row{justify-content:space-between}.sjo .icon{width:19px;height:19px;flex:none}.sjo .details{margin-top:18px}.sjo .details>summary{cursor:pointer;font-weight:600;display:flex;justify-content:space-between;gap:12px;align-items:center;list-style:none}.sjo .details>summary::after{content:'＋';color:var(--muted)}.sjo .details[open]>summary::after{content:'－'}.sjo .coverage-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-top:20px}.sjo .coverage-label{display:flex;justify-content:space-between;font-size:12px;gap:8px;color:var(--muted)}.sjo .coverage-bar{height:5px;background:var(--grid);border-radius:4px;overflow:hidden;margin:10px 0}.sjo .coverage-bar i{display:block;height:100%;background:var(--jade)}.sjo .coverage-grid p{font-size:11px;color:var(--muted)}.sjo .dist{display:flex;height:54px;gap:6px;align-items:end;margin:22px 0 10px}.sjo .dist>span{flex:1;height:100%;display:flex;flex-direction:column;background:var(--surface);border-radius:4px;overflow:hidden}.sjo .dist i{display:block}.sjo .dist-caption{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);gap:12px}.sjo .dist-caption i{display:inline-block;width:7px;height:7px;background:var(--p);border-radius:50%;margin-right:5px}.sjo .fine{font-size:12px;color:var(--muted);margin-top:14px;line-height:1.85}.sjo .fine button{text-decoration:underline;text-underline-offset:3px}.sjo .empty{padding:45px 20px;text-align:center;background:var(--paper);border:1px solid var(--line);border-radius:16px}.sjo .daily-macros{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:17px;padding-top:13px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}.sjo .daily-macros b{font-size:14px;color:var(--ink)}.sjo .record .summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sjo .notes .note{display:flex;gap:12px;padding:17px 0;border-bottom:1px solid var(--line)}.sjo .notes .note:last-child{border-bottom:0}.sjo .notes .note>.icon{color:var(--jade);margin-top:3px}.sjo .notes small{font-size:12px;display:block;margin-top:7px}.sjo .record{display:grid;grid-template-columns:43px auto minmax(0,1fr) auto;gap:12px;padding:14px 0;align-items:center;border-bottom:1px solid var(--line)}.sjo .record .time{color:var(--muted);font:13px Arial}.sjo .record .summary{color:var(--muted)}.sjo .daybtn{display:flex;gap:12px;align-items:center;font-size:13px;white-space:nowrap}.sjo .daybtn button{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px}.sjo .gauge .inside{top:31%}.sjo .metrics strong{white-space:nowrap}.sjo .plot text{font-size:11px}.sjo .plot:focus-visible{outline:2px solid var(--jade);outline-offset:2px}.sjo .ref-link{color:var(--jade);font-size:12px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:740px){.sjo .coverage-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.sjo .record{grid-template-columns:40px auto minmax(0,1fr) auto;gap:8px}.sjo .record b{white-space:nowrap}.sjo .record .summary{font-size:12px}.sjo .heading .period{font-size:11px}.sjo .inside strong{font-size:36px}.sjo .metrics{gap:14px}.sjo .metric+.metric{padding-left:14px}.sjo .metrics .change{font-size:11px}.sjo .metric small{font-size:12px}.sjo .metric strong{font-size:30px}.sjo .notes .note p{font-size:13px}.sjo .guide{flex-wrap:wrap}.sjo .cards .panel{width:100%}}
+</style>
+<script>
+(() => {
+const paths={
+ home:'M3 10 12 3l9 7v10h-6v-7H9v7H3Z',
+ glucose:'M2 12h5l3-9 4 18 3-9h5',
+ food:'M4 3v6q3 4 6 0V3M7 3v18M19 3q-6 4-4 11h4m0-11v18',
+ body:'M6 3H18Q20 3 20 5L22 19Q22 21 20 21H4Q2 21 2 19L4 5Q4 3 6 3ZM8 9q4-4 8 0m-4 1 2-3',
+ analysis:'M3 20h18M5 16v-6m7 6V4m7 12v-4',
+ calendar:'M3 5h18v16H3ZM7 3v5m10-5v5M3 11h18M7 15h1m4 0h1m4 0h1',
+ activity:'M12 6l-2 4 5 3 1 6 5 1M3 13l4-5 4 1-3 7-6 4M15 2a2 2 0 1 0 .01 0',
+ moon:'M20.7 14A9.5 9.5 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z M17 3v5m-2.5-2.5h5',
+ sun:'M12 7a5 5 0 1 1-.01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19',
+ down:'M12 2v19m-8-8 8 8 8-8',up:'M12 22V3M4 11l8-8 8 8',
+ go:'M9 5l7 7-7 7',prev:'M15 5l-7 7 7 7',close:'M6 6l12 12M6 18 18 6',
+ ref:'M12 2A10 10 0 1 1 11.99 2M12 11v6m0-10v.4',
+ info:'M4 14l4 4L20 6',
+ arrow:'M6 18 18 6M6 6h12v12',
+ time:'M12 2A10 10 0 1 1 11.99 2M12 7v5l3 2',
+};
+const icon=k=>`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="${paths[k]}"/></svg>`;
+
+window.sjOverview = container => {
+
+const snapshot=window.__D||{},finite=v=>typeof v==='number'&&Number.isFinite(v);
+const days=(snapshot.days||[]).map(d=>({...d,pts:(d.pts||[]).filter(p=>finite(p[0])&&finite(p[1])).map(([m,v])=>[((m%1440)+1440)%1440,v]),meals:(d.mealSlots||[]).map(m=>({...m,foods:(m.foods||[]).map(f=>f.name)})),activity:(snapshot.ex||[]).filter(e=>e.d===d.d).map(e=>({...e,time:e.t0}))})).sort((a,b)=>a.d.localeCompare(b.d));
+const data={days,weights:(snapshot.wt?.pts||[]).filter(p=>finite(p[1])),goal:snapshot.wt?.goal};
+container.innerHTML='<div class="sjo"></div>';const root=container.firstElementChild,$=s=>root.querySelector(s);
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const fmt=(v,d=1)=>finite(v)?v.toFixed(d):'—',short=d=>d?d.slice(5).replace('-','/'):'—',cn=d=>d?+d.slice(5,7)+' 月 '+ +d.slice(8)+' 日':'暂无日期';
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'),sum=a=>a.reduce((s,v)=>s+v,0),avg=a=>a.length?sum(a)/a.length:null;
+const delta=(v,prec=1)=>!finite(v)?'暂无对照':Math.abs(v)<.5*10**(-prec)?'持平':(v>0?'↑ ':'↓ ')+fmt(Math.abs(v),prec),shift=(d,n)=>new Date(Date.parse(d)+86400000*n).toISOString().slice(0,10);
+const diff=(a,b)=>finite(a)&&finite(b)?a-b:null;
+const {weights,goal}=data,last=days.at(-1),fullEnd=days.findLastIndex(d=>d.pts.length>=432),end=fullEnd<0?Math.max(0,days.length-1):fullEnd,recent=days[end];let n=14,upper=10,mode='trend',selected=end;
+if(!days.length){window.sjHero?.('把每一天，写进健康日记。','还没有可展示的血糖采样。');root.innerHTML='<div class="empty"><h2>等待第一份健康记录</h2><p>完成飞书记录后，重新构建看板即可查看。</p><button data-sj-ref>数据与参考依据</button></div>';return;}
+const picked=()=>days[selected],group=(offset=0)=>days.filter(d=>d.d>shift(recent.d,-(offset+1)*n)&&d.d<=shift(recent.d,-offset*n)),span=g=>g.length?short(g[0].d)+' – '+short(g.at(-1).d):'暂无数据';
+function stats(g){const v=g.flatMap(d=>d.pts.map(p=>p[1])),m=avg(v),cv=m>0?Math.sqrt(avg(v.map(y=>(y-m)**2)))/m*100:null,high=v.length?v.filter(y=>y>upper).length*100/v.length:null,low=v.length?v.filter(y=>y<3.9).length*100/v.length:null,active=g.flatMap(d=>d.activity);return {m,cv,high,low,tir:finite(high)?100-high-low:null,count:v.length,mins:active.length?sum(active.filter(e=>finite(e.mins)).map(e=>e.mins)):null,ex:active.length};}
+
+root.innerHTML=`<div class="heading"><div class="flex"><h2>血糖概览</h2><small data-slot="coverage"></small></div><div class="range"><span class="period"></span><div data-slot="period" class="switch"></div></div></div>
+<div class="topgrid">
+<section class="panel"><div class="row cap"><h2 data-slot="trend-title">血糖趋势</h2><div data-slot="view" class="switch"></div></div>
+<div class="metrics"></div><figure class="chartbox"><svg class="plot" tabindex="0" role="img" aria-label="血糖曲线，左右键查看读数，回车查看当天"></svg><div class="fly" hidden></div></figure><div class="guide"></div></section>
+<section class="panel gaugeBox"><div class="row cap"><div class="flex"><h2>范围内占比</h2><button class="help" data-sj-ref aria-label="查看血糖范围说明"></button></div><div class="switch" data-slot="scale"></div></div><div class="gauge"></div><div class="slices"></div></section>
+</div><div class="cards"></div>
+<div class="lower"><article class="panel"><div class="row"><h2>一日记录</h2><div class="daybtn"></div></div><div data-slot="timeline"></div></article><article class="panel"><div class="row"><h2>近期发现</h2><button class="link" data-open="analysis">对比详情 ↗</button></div><div data-slot="notes"></div></article></div>
+
+<dialog><div class="row"><h2></h2><button class="close" aria-label="关闭"></button></div><div class="drawer"></div></dialog>`;
+function buttons(id,items,val){
+ const el=$('[data-slot='+id+']');
+ el.innerHTML=items.map(([k,name])=>`<button aria-pressed="${k===val}" data-${id}="${k}">${name}</button>`).join('');
+}
+function gauge(a,b){
+ buttons('scale',[[10,'3.9–10.0'],[7.8,'3.9–7.8']],upper);
+ const polar=(r,t)=>[132+Math.cos(t*Math.PI/180)*r,130+Math.sin(t*Math.PI/180)*r];
+ const arc=(lo,hi,r=99)=>`M${polar(r,lo)}A${r} ${r} 0 ${hi-lo>180?1:0} 1 ${polar(r,hi)}`;
+ const end=145+250*a.tir/100;
+ $('.gauge').innerHTML=`<svg viewBox="0 0 264 214" aria-hidden="true"><defs><linearGradient id="sjo-meter"><stop stop-color="${(document.documentElement.dataset.mode==='dark')?'#6dc89b':'#9bc8a7'}"/><stop offset="1" stop-color="var(--jade)"/></linearGradient></defs>
+ ${Array.from({length:51},(_,i)=>{let t=145+i*5;return `<path d="M${polar(124,t)}L${polar(i%5?119:114,t)}" stroke="${t<=end?'var(--jade)':'var(--line)'}" opacity="${i%5?.48:.9}" stroke-width="${i%5?1.1:1.7}"/>`}).join('')}
+ <g fill="none" stroke-linecap="round" stroke-width="14"><path d="${arc(145,395)}" stroke="var(--grid)"/><path d="${arc(145,end)}" stroke="url(#sjo-meter)"/></g><circle cx="${polar(99,end)[0]}" cy="${polar(99,end)[1]}" r="4" fill="var(--paper)"/>
+ <g fill="var(--muted)" font-family="Arial" font-size="12" text-anchor="middle"><text x="51" y="209">0</text><text x="213" y="209">100</text></g></svg>
+ <div class="inside"><small>近 ${n} 天 · ${upper===10?'常用管理范围':'研究对照范围'}</small><strong>${fmt(a.tir,2)}<span>%</span></strong><p>较前期 ${delta(diff(a.tir,b.tir))} 个百分点</p></div>`;
+ $('.slices').innerHTML=[['低于下限',a.low,'#638fce'],['范围内',a.tir,'var(--jade)'],['高于上限',a.high,'var(--sun)']].map(([label,v,c])=>`<div style="--p:${c}"><small>${label}</small><b>${fmt(v,2)}<span>%</span></b></div>`).join('');
+}
+function card(key,name,color,v,unit,sub,vals,bars){
+ if(!vals.length)vals=[[recent.d,null]];
+ const valid=vals.filter(p=>finite(p[1])),max=valid.length?Math.max(...valid.map(p=>p[1])):1,min=bars?0:valid.length?Math.min(...valid.map(p=>p[1])):0;
+ const x=i=>5+150*(Date.parse(vals[i][0])-Date.parse(vals[0][0]))/(Date.parse(vals.at(-1)[0])-Date.parse(vals[0][0])||1);
+ const y=v=>54-46*(v-min)/(max-min||1);
+ const points=vals.map(([i,v],j)=>finite(v)?[x(j),y(v)].join(','):'').filter(Boolean).join(' ');
+ const graph=!valid.length?'':bars?vals.map(([i,v],j)=>`<rect x="${j*160/vals.length}" y="${finite(v)?y(v):54}" width="${112/vals.length}" height="${finite(v)?Math.max(1,55-y(v)):1}" rx="2.7" fill="${finite(v)?'var(--tone)':'var(--line)'}" opacity="${j===vals.length-1?1:finite(v)?.48+.42*(max>0?v/max:0):.3}"><title>${short(i)}　${fmt(v,0)} ${unit}</title></rect>`).join(''):
+ `<defs><linearGradient id="sjo-wg" x2="0" y2="1"><stop stop-color="var(--tone)" stop-opacity=".17"/><stop offset="1" stop-color="var(--tone)" stop-opacity="0"/></linearGradient></defs><polygon points="5,59 ${points} 155,59" fill="url(#sjo-wg)"/><polyline points="${points}" fill="none" stroke="var(--tone)" stroke-width="2.6"/>${vals.map(([,v],j)=>`<circle cx="${x(j)}" cy="${y(v)}" r="3.6" fill="var(--paper)" stroke="var(--tone)" stroke-width="2.2"/>`).join('')}`;
+ return `<button class="panel" style="--tone:var(--${color})" data-open="${key}"><div class="row"><span class="flex"><span class="badge">${icon(key)}</span>${name}</span>${icon('go')}</div><div class="carddata"><div><strong>${v}</strong><span class="unit">${unit}</span><small>${sub}</small></div><svg class="strip" viewBox="0 0 160 60" preserveAspectRatio="none">${graph}</svg></div></button>`
+}
+function summary(){
+ const g=group(),a=stats(g),b=stats(group(1)),better=finite(b.cv)&&a.cv<b.cv;
+ const num=n===14?'两':'一';
+ const heroTitle=`近${num}周，血糖波动${!finite(b.cv)?'还在积累中。':a.cv===b.cv?'与前期接近。':better?'减小了。':'增大了。'}`;
+ const heroSubtitle=`<span>平均血糖${finite(b.m)?'从 '+fmt(b.m,2)+(a.m<b.m?' 降至':' 升至'):'为'} <b>${fmt(a.m,2)}</b> mmol/L，</span><span>变异系数${finite(b.cv)?'从 '+fmt(b.cv)+'%'+(better?' 降至':' 升至'):'为'} <b>${fmt(a.cv)}%</b>。</span>`;
+ $('[data-slot=coverage]').textContent=a.count.toLocaleString()+' 个采样点　·　覆盖率 '+fmt(a.count/(480*n)*100)+'%';
+ $('.period').textContent=span(g);
+ buttons('period',[[7,'7 天'],[14,'14 天']],n);
+ gauge(a,b);
+ window.sjHero?.(heroTitle,heroSubtitle);
+ const mealday=g.findLast(x=>x.meals.length)||{d:recent.d,intake:null,meals:[],complete:false},w=weights.at(-1)||[recent.d,null];
+ $('.cards').innerHTML=card('body','最近体重','weight',fmt(w[1]),'kg',weights.length>1?short(weights[0][0])+' 以来 '+delta(w[1]-weights[0][1])+' kg':weights.length?short(w[0])+' 实际称重':'等待称重记录',weights.map(([d,v])=>[d,v]),false)
+ +card('activity','运动时长','move',fmt(a.mins,0),'分钟',`近 ${n} 天 · ${a.ex} 次运动记录`,g.map(x=>[x.d,x.activity.length?sum(x.activity.filter(e=>finite(e.mins)).map(e=>e.mins)):null]),true)
+ +card('food','已记录摄入','food',fmt(mealday.intake,0),'kcal',short(mealday.d)+' · '+mealday.meals.length+' 餐次'+(mealday.complete?'':'，未记全'),g.map(x=>[x.d,x.intake]),true);
+ const evenings=v=>v.flatMap(x=>x.pts.filter(([t])=>t>=1200&&t<1380));
+ const percent=v=>fmt(v.filter(x=>x[1]>7.8).length/v.length*100);
+ const ev=evenings(g),old=evenings(group(1)),latest=g.at(-1),peak=latest.pts.reduce((m,x)=>m[1]>=x[1]?m:x,[0,null]);
+ $('[data-slot=notes]').innerHTML=`<div class="note">${icon('moon')}<div><p>晚间高于 7.8 mmol/L 的采样占比从 <b>${percent(old)}%</b> 变为 <b>${percent(ev)}%</b>。</p><small>20:00 – 23:00 · 本期 ${ev.length} 个采样点</small></div></div><div class="note">${icon('time')}<div><p>${cn(latest.d)}的血糖峰值出现在 <b>${clock(peak[0])}</b>，读数为 <b>${fmt(peak[1])}</b> mmol/L。</p><small>可在日内曲线中对照进食和运动时刻。</small></div></div>`;
+}
+function events(d){
+ const rows=[...d.meals,...d.activity].sort((a,b)=>a.time.localeCompare(b.time));
+ return rows.map(e=>`<div class="record"><span class="time">${esc(e.time)}</span><span>${esc(e.slot||e.name)}</span><span class="summary">${esc(e.foods?.join('、')|| (e.slot?'未拆分食物':'运动'))}</span><b>${fmt(e.slot?e.kcal:e.mins,0)}<span class="unit">${e.slot?'kcal':'分钟'}</span></b></div>`).join('')||'<p>当天尚无餐次或运动记录。</p>';
+}
+function stepper(){
+ return `<button data-step="-1" aria-label="前一天" ${selected===0?'disabled':''}>${icon('prev')}</button><span>${cn(picked().d)}</span><button data-step="1" aria-label="后一天" ${selected===days.length-1?'disabled':''}>${icon('go')}</button>`;
+}
+function diary(){
+ $('.lower .daybtn').innerHTML=stepper();
+ $('[data-slot=timeline]').innerHTML=events(picked());
+}
+function plot(){
+ const weight=$('.cards .strip');
+ if(weight?.clientWidth){
+    const ratio=weight.clientWidth*60/(weight.clientHeight*160);
+    weight.querySelectorAll('circle').forEach(dot=>{
+      const x=dot.getAttribute('cx');
+      dot.setAttribute('transform',`translate(${x} 0) scale(${1/ratio} 1) translate(-${x} 0)`);
+    });
+ }
+ const svg=$('.plot'),W=svg.clientWidth,H=svg.clientHeight,mobile=W<480,trend=mode==='trend';
+ const current=trend?group():[picked()],previous=group(1),a=stats(current),b=stats(previous);
+ buttons('view',[['trend','每日均值'],['clock','日内曲线']],mode);
+ $('[data-slot=trend-title]').textContent=trend?'血糖趋势':short(picked().d)+' 血糖';
+ const item=(label,value,unit,change)=>`<div class="metric"><small>${label}${change?'<span class="change">'+change+'</span>':''}</small><strong>${value}</strong><span class="unit">${unit}</span></div>`;
+ $('.metrics').innerHTML=item('平均血糖',fmt(a.m,2),'mmol/L',trend?delta(diff(a.m,b.m),2):'')+item('变异系数 CV',fmt(a.cv),'%',trend?delta(diff(a.cv,b.cv))+' 个百分点':'');
+ const vals=trend?current.map(d=>stats([d]).m):picked().pts.map(p=>p[1]);
+ if(!vals.some(finite)){svg.innerHTML='';$('.guide').innerHTML='<small>当天没有血糖采样</small>';return;}
+ const compare=trend?previous.map(d=>stats([d]).m):[];
+ const lo=Math.floor(Math.min(...vals,...compare)*2-.15)/2,hi=Math.ceil(Math.max(...vals,...compare)*2+.15)/2;
+ const left=30,endX=W-19,top=trend?15:29,bottom=H-27;
+ const px=t=>left+t*(endX-left),x=i=>px(trend?(Date.parse(current[i].d)-Date.parse(shift(recent.d,1-n)))/(Math.max(n-1,1)*86400000):picked().pts[i][0]/1440),y=v=>bottom-(bottom-top)*(v-lo)/(hi-lo);
+ const p=arr=>arr.map((v,i)=>[px((Date.parse(previous[i].d)-Date.parse(shift(recent.d,1-2*n)))/(Math.max(n-1,1)*86400000)).toFixed(2),y(v).toFixed(2)].join(',')).join(' ');
+ const segments=[[]];
+ vals.forEach((v,i)=>{
+   if(i&&((!trend&&picked().pts[i][0]-picked().pts[i-1][0]>6)||(trend&&current[i].d!==shift(current[i-1].d,1))))segments.push([]);
+   segments.at(-1).push([x(i),y(v)]);
+ });
+ const areas=segments.map(s=>`<polygon fill="url(#sjo-area)" points="${s[0][0]},${bottom} ${s.join(' ')} ${s.at(-1)[0]},${bottom}"/>`).join('');
+ const strokes=segments.map(s=>`<polyline points="${s.join(' ')}" fill="none" stroke="var(--jade)" stroke-width="${trend?2.9:1.9}" stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+ const step=hi-lo<=2?.5:hi-lo<=3?1:hi-lo<=6?1:2;
+ let grid='',labels='',markers='';
+ for(let v=lo;v<=hi+.001;v+=step)grid+=`<path d="M${left} ${y(v)}H${endX}" stroke="var(--grid)" stroke-dasharray="4 4"/><text x="0" y="${y(v)+4}">${fmt(v)}</text>`;
+ if(trend){
+   const cnt=Math.min(vals.length,mobile?4:7);
+   for(let i=0;i<cnt;i++){let k=cnt===1?0:Math.round((vals.length-1)*i/(cnt-1));labels+=`<text x="${x(k)}" y="${H-4}" text-anchor="middle">${short(current[k].d)}</text>`}
+ }else{
+   for(let h=0;h<=24;h+=mobile?6:4)labels+=`<text x="${px(h/24)}" y="${H-4}" text-anchor="middle">${clock(h*60)}</text>`;
+   let prev=-Infinity;
+   for(let e of [...picked().meals,...picked().activity].sort((a,b)=>a.time.localeCompare(b.time))){
+    let [h,m]=e.time.split(':').map(Number),u=px((60*h+m)/1440);if(u-prev<(mobile?23:43))continue;
+    let c=e.slot?'var(--food)':'var(--weight)';
+    markers+=`<path d="M${u} 22V${bottom}" stroke="${c}" stroke-dasharray="3 5" opacity=".68"/><text x="${Math.min(W-19,u)}" y="14" text-anchor="middle" style="fill:${c}">${esc(mobile?(e.slot?e.slot[0]:'动'):(e.slot||'运动'))}</text>`;prev=u;
+   }
+ }
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ svg.innerHTML=`<defs><linearGradient id="sjo-area" x2="0" y2="1"><stop stop-color="var(--jade)" stop-opacity=".19"/><stop offset="1" stop-color="var(--jade)" stop-opacity=".01"/></linearGradient></defs>
+ ${grid+labels+markers+areas}
+ ${trend?`<polyline stroke="var(--before)" points="${p(compare)}" fill="none" stroke-width="2" stroke-dasharray="5 6" stroke-linecap="round" stroke-linejoin="round"/>`:''}
+ ${strokes}
+ ${trend?vals.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="${i===vals.length-1?5:3.5}" fill="${i===vals.length-1?'var(--jade)':'var(--paper)'}" stroke="var(--jade)" stroke-width="2.2"/>`).join(''):''}<g data-slot="cursor"></g>`;
+ $('.guide').innerHTML=trend?`<span><i></i>本期 <span class="dates">${span(current)}</span></span><span><i></i>前期 <span class="dates">${span(previous)}</span></span><button class="link" data-open="glucose">逐日查看 ${icon('arrow')}</button>`:`<small>${vals.length} 点 · ${fmt(Math.min(...vals))} – ${fmt(Math.max(...vals))} mmol/L</small><div class="daybtn" style="margin-left:auto">${stepper()}</div>`;
+ let focus=vals.length-1;
+ const fly=$('.fly');fly.hidden=true;
+ function aim(index){
+    focus=Math.max(0,Math.min(vals.length-1,index));const u=x(focus);
+    $('[data-slot=cursor]').innerHTML=`<path d="M${u} 16V${bottom}" stroke="var(--jade)" stroke-dasharray="3 3"/><circle cx="${u}" cy="${y(vals[focus])}" r="5" fill="var(--jade)" stroke="var(--paper)" stroke-width="2"/>`;
+    const compared=trend?previous.find(d=>d.d===shift(current[focus].d,-n)):null;
+    fly.innerHTML=trend?`${short(current[focus].d)}　本期　${fmt(vals[focus],2)}<br>${short(compared?.d)}　前期　${fmt(compared?stats([compared]).m:null,2)}<br>点击查看这天的曲线`:`${clock(picked().pts[focus][0])}　${fmt(vals[focus])} mmol/L`;
+    fly.hidden=false;
+    fly.style.left=(u>W/2?u-fly.offsetWidth-9:u+9)+'px';
+ }
+ function move(e){
+    const offset=e.clientX-svg.getBoundingClientRect().left;
+    aim(vals.reduce((best,_,j)=>Math.abs(offset-x(j))<Math.abs(offset-x(best))?j:best,0));
+ }
+ function openDay(){if(trend){selected=days.indexOf(current[focus]);mode='clock';plot();drawDiary()}}
+ svg.onpointermove=move;svg.onclick=e=>{move(e);openDay()};
+ svg.onpointerleave=svg.onblur=()=>{fly.hidden=true;$('[data-slot=cursor]').replaceChildren()};
+ svg.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Enter'].includes(e.key)){e.preventDefault();if(e.key==='Enter')openDay();else aim(focus+(e.key==='ArrowLeft'?-1:1))}};
+}
+function detail(key){
+ const dialog=$('dialog');
+ const g=group(),a=stats(g),b=stats(group(1)),d=picked();
+ const row=(label,v)=>`<div class="row"><span>${label}</span><b>${v}</b></div>`;
+ const titles={glucose:'逐日血糖',food:'饮食记录',activity:'运动记录',analysis:'两期对照',body:'称重记录'};
+ const parts={
+   glucose:()=>`<p>日期　·　平均血糖（mmol/L）　·　范围内占比</p>${[...new Set([last,...g.slice().reverse()])].map(x=>`<button class="row" style="width:100%" data-pick="${days.indexOf(x)}">${short(x.d)}${x===last&&x.pts.length<432?'（部分）':''}<b>${fmt(stats([x]).m,2)}</b>${fmt(stats([x]).tir)}%　›</button>`).join('')}`,
+   food:()=>`<div class="row"><div class="daybtn">${stepper()}</div><small>${d.complete?'已确认完整':'全天未确认完整'}</small></div>${events({...d,activity:[]})}${row('已记录摄入',fmt(d.intake)+' kcal')}${[['碳水','carb'],['蛋白质','prot'],['脂肪','fat'],['纤维','fiber']].map(([l,k])=>row(l,d[k]==null?'未记录':fmt(d[k])+' g'+(d.partial[k]?'（部分）':''))).join('')}`,
+   activity:()=>`<p>${span(g)}　·　${a.ex} 次，共 ${a.mins} 分钟</p>${g.flatMap(x=>x.activity.map(e=>row(short(x.d)+'　'+e.time+'　'+esc(e.name),e.mins+' 分钟'))).reverse().join('')}`,
+   body:()=>`<p>飞书档案中的阶段目标为 ${fmt(goal)} kg。</p>${weights.slice().reverse().map(([date,v])=>row(date,fmt(v)+' kg')).join('')}<p class="more">仅展示实际称重，未用体重推算体脂。</p>`,
+   analysis:()=>`<p>本期 ${span(g)}　·　前期 ${span(group(1))}</p>${[['平均血糖','m','mmol/L',2],['变异系数','cv','%'],['范围内占比','tir','%'],['采样数','count','点',0],['运动时长','mins','分钟',0]].map(([l,k,u,d])=>row(l,fmt(b[k],d)+' → '+fmt(a[k],d)+' '+u)).join('')}<p class="more">当前对照范围为 3.9–${fmt(upper)} mmol/L。只比较同期记录，变化原因需要更多信息。</p>`
+ };
+ $('dialog h2').textContent=titles[key];$('.drawer').innerHTML=parts[key]();
+ dialog.dataset.view=key;if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+}
+
+const details=document.createElement('details');details.className='panel details';
+
+details.innerHTML='<summary>逐日分布与记录完整度<span class="period">保留原始采样</span></summary><div class="dist"></div><div class="dist-caption"></div><div class="coverage-grid"></div><p class="fine" data-slot="method"></p><button class="ref-link" data-sj-ref>数据与参考依据</button>';
+root.appendChild(details);$('.help').innerHTML=icon('ref');$('.close').innerHTML=icon('close');
+function coverage(){
+ const g=group();
+ $('.dist').innerHTML=g.map(d=>{const s=stats([d]);return `<span title="${d.d} · 范围内 ${fmt(s.tir)}% · ${s.count} 点"><i style="height:${s.high||0}%;background:var(--sun)"></i><i style="height:${s.tir||0}%;background:var(--jade)"></i><i style="height:${s.low||0}%;background:#638fce"></i></span>`;}).join('');
+ $('.dist-caption').innerHTML=`<span>${span(g)}</span><span><i style="--p:var(--jade)"></i>范围内</span><span><i style="--p:var(--sun)"></i>高于上限</span><span><i style="--p:#638fce"></i>低于3.9</span>`;
+ $('.coverage-grid').innerHTML=[['血糖覆盖',g.filter(d=>d.pts.length>=336).length,'单日覆盖至少70%'],['饮食确认完整',g.filter(d=>d.complete).length,'完整后判断全天摄入'],['称重记录',g.filter(d=>finite(d.weight)).length,'当日实际称重'],['运动记录',g.filter(d=>d.activity.length).length,'缺记录不代表没有运动']].map(([l,k,t])=>`<div><div class="coverage-label"><span>${l}</span><span>${k}/${n} 天</span></div><div class="coverage-bar"><i style="width:${k/n*100}%"></i></div><p>${t}</p></div>`).join('');
+ $('[data-slot=method]').textContent=`本期 ${span(g)}，前期 ${span(group(1))}。本期 ${stats(g).count.toLocaleString()} 点，前期 ${stats(group(1)).count.toLocaleString()} 点。保留全部原始采样，按每自然日480点计算覆盖。最新采样日 ${last.d}，趋势截至 ${recent.d}，优先选取覆盖至少90%的最近日期。${g.length<n?'本期不足'+n+'个有采样日期，结果需结合覆盖率理解。':''}飞书阶段目标 ${fmt(goal)} kg。${weights.length>1?'从首次到最近称重 '+delta(weights.at(-1)[1]-weights[0][1])+' kg。':''}体重变化不能直接代表脂肪变化。`;
+}
+function drawDiary(){
+ diary();let d=picked(),block=$('.daily-macros');if(!block){block=document.createElement('div');block.className='daily-macros';$('[data-slot=timeline]').after(block);}
+ block.innerHTML=[['蛋白质','prot','g'],['碳水','carb','g'],['脂肪','fat','g'],['纤维','fiber','g'],['已知成本','cost','元'],['全天缺口','deficit','kcal']].map(([l,k,u])=>`<span>${l} <b>${fmt(d[k],k==='cost'?2:1)}</b> ${u}${d.partial?.[k]?'（部分）':''}</span>`).join('')+`<span>${d.complete?'饮食已确认完整':'饮食未确认完整，缺口暂不判断'}</span>`;
+}
+function draw(){summary();drawDiary();plot();coverage();}
+root.addEventListener('click',e=>{
+ const button=e.target.closest('button');if(!button)return;const d=button.dataset;
+ if(d.open){if(d.open==='food'&&button.closest('.cards')){selected=end;drawDiary();if(mode==='clock')plot();}detail(d.open);}
+ if(button.classList.contains('close'))$('dialog').close();
+ if(d.period){n=+d.period;selected=end;draw();}
+ if(d.view){mode=d.view;plot();}
+ if(d.scale){upper=+d.scale;gauge(stats(group()),stats(group(1)));coverage();}
+ if(d.step){selected=Math.min(days.length-1,Math.max(0,selected+Number(d.step)));if($('dialog').open)detail('food');drawDiary();if(mode==='clock')plot();}
+ if(d.pick){selected=+d.pick;mode='clock';$('dialog').close();drawDiary();plot();$('.topgrid').scrollIntoView({block:'start',behavior:'smooth'});}
+});
+$('dialog').addEventListener('click',e=>{const r=e.currentTarget.getBoundingClientRect();if(e.target===e.currentTarget&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))e.currentTarget.close();});
+let alive=true,frame;const repaint=()=>{if(alive){gauge(stats(group()),stats(group(1)));plot();}};
+const observer=new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(root.isConnected&&alive)plot();else observer.disconnect();});});
+observer.observe($('.chartbox'));window.addEventListener('sjthemechange',repaint);
+window.sjOverviewCleanup=()=>{alive=false;cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('sjthemechange',repaint);if($('dialog').open)$('dialog').close();};
+draw();
+};
+})();
+</script>

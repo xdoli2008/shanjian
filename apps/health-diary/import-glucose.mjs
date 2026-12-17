@@ -239,6 +239,19 @@ export function mergeFields(values, row, context) {
 }
 
 const hasSameFile = (row, file) => (row?.['血糖 Excel'] ?? []).some((attachment) => attachment.name === file.name && Number(attachment.size) === file.size);
+function planAttachments(dayUpserts, days, { file, attach, forceAttach, resumed }) {
+  // 飞书是原始数据源：每份新导出至少归档一次。默认放在最新一天，避免每天重复上传同一原件。
+  // 已归档或断点进度已确认上传时直接复用；--force-attach 保留按日补附件的行为。
+  if (!attach || forceAttach || !dayUpserts.length) return;
+  const archived = [...days.values()].some((row) => hasSameFile(row, file));
+  const uploaded = resumed.attachments.length > 0;
+  const target = dayUpserts.at(-1);
+  for (const item of dayUpserts) {
+    item.attach = !archived && !uploaded && item === target;
+    item.attachReason = archived ? `同名同大小原件已归档 ${file.name}` : uploaded ? '上次运行已上传'
+      : item === target ? '上传' : `原件统一归档于 ${target.date}`;
+  }
+}
 const withMealNote = (text, parts) => [...String(text ?? '').split('\n').filter((line) => line.trim() && !line.startsWith(mealNote)), `${mealNote}：${parts.join('、')}`].join('\n');
 
 export function planDay(day, row, context) {
@@ -319,6 +332,7 @@ const reasonsText = (reasons) => Object.entries(reasons).filter(([, total]) => t
 export function buildPlan({ analysis, file, existing, overwrite = false, attach = true, forceAttach = false, resumed = { ids: {}, attachments: [] } }) {
   const context = { file, overwrite, attach, forceAttach, meals: existing.meals, resumed };
   const dayUpserts = analysis.days.map((day) => planDay(day, existing.days.get(day.date) ?? null, context));
+  planAttachments(dayUpserts, existing.days, context);
   const mealUpserts = analysis.days.flatMap((day) => day.reactions.map((reaction) => planMeal(day, reaction, matchMeal(existing.meals, day.date, reaction.meal), context)));
   // 血糖报告与时段达标全是 Excel 自己算的，没有需要保护的东西，只是值一致时不再重写。
   const owned = { overwrite: true };
@@ -434,6 +448,7 @@ async function execute(plan, analysis, file, options, existing, progress) {
 
   const freshDays = dayMap(await readDays(analysis));
   for (const item of plan.dayUpserts) if (!item.id && freshDays.has(item.date)) Object.assign(item, planDay(dayOf(item.date), freshDays.get(item.date), context));
+  planAttachments(plan.dayUpserts, freshDays, context);
   const createDays = plan.dayUpserts.filter((item) => !item.id);
   assign(createDays, createDays.length ? await createRecords('每日总览', createDays.map((item) => item.fields)) : []);
   await record('每日总览', Object.fromEntries(createDays.map((item) => [`day:${item.date}`, item.id])));

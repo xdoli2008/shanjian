@@ -6,7 +6,7 @@
   "scripts": {
     "diary:import": "node apps/health-diary/import-glucose.mjs",
     "diary:report": "node apps/health-diary/report.mjs",
-    "diary:dash": "node apps/health-diary/dashboard/build.mjs --data-dir apps/health-diary/dashboard/data",
+    "diary:dash": "node apps/health-diary/dashboard/build.mjs",
     "diary:deploy": "bash apps/health-diary/dashboard/deploy.sh",
     "test:diary": "node --test \"apps/health-diary/**/*.test.mjs\""
   }

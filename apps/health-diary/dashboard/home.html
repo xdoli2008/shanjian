@@ -1,0 +1,201 @@
+<div id="sj-app">
+  <header class="sj-head">
+    <div class="sj-width">
+      <a class="sj-brand" href="#home" aria-label="膳笺首页">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle cx="18" cy="18" r="17" fill="var(--jade)"/>
+          <circle cx="23" cy="11" r="4" fill="var(--paper)"/>
+          <path d="M3 22L13 12L20 20L25 16L33 23M6 26Q15 20 30 26M12 29L24 29" stroke="var(--paper)" stroke-width="1.7" fill="none" stroke-linejoin="round"/>
+        </svg>膳笺<span>健康日记</span>
+      </a>
+      <nav class="sj-nav" aria-label="健康主题"></nav>
+      <div class="sj-actions">
+        <button class="sj-time" aria-haspopup="dialog" aria-controls="sj-data-info"></button>
+        <button class="sj-theme" id="theme" aria-label="切换深浅主题"></button>
+      </div>
+    </div>
+  </header>
+  <div class="sj-hero">
+    <div class="sj-mountains" aria-hidden="true"></div>
+    <div class="sj-width">
+      <div class="sj-date"></div>
+      <h1 id="sj-title"></h1>
+      <p></p>
+    </div>
+  </div>
+  <main class="sj-width" id="sj-stage" aria-labelledby="sj-title"></main>
+</div>
+<footer class="sj-width sj-foot">
+  <span></span>
+  <button data-sj-ref aria-haspopup="dialog">数据与参考依据</button>
+</footer>
+<dialog id="sj-data-info" aria-labelledby="sj-info-title" class="sj-popup">
+  <form method="dialog"><button>关闭</button></form>
+  <h2 id="sj-info-title">数据记录进度</h2>
+  <dl></dl>
+  <p>以上为最近一次发布的飞书快照。血糖、称重和饮食各自显示最后记录时间，缺测未按零计算。</p>
+</dialog>
+<script>
+(() => {
+  'use strict';
+  // 使用固定种子生成层叠山脊，切换主题和视图时保持构图不变。
+  function landscape(){
+    let seed=7286;
+    const r=()=> (seed=seed*16807%2147483647)/2147483647;
+    function ridge(line,fill,rough,wood=0){
+      let path='',forest='',offset=0,k=1;
+      for(let x=0;x<=1100;x+=1){
+        while(line[k][0]<x) k++;
+        const [a,b]=line[k-1],[c,d]=line[k];
+        offset=offset*.92+(r()-.5)*rough;
+        const y=b+(d-b)*(x-a)/(c-a)+offset;
+        path+=(x?'L':'M')+x+' '+y.toFixed(1);
+        if(wood&&r()<wood)forest+=pine(x,y+1,2+(x/1100)**7*(4+r()*15));
+      }
+      return `<g fill="var(--m${fill})"><path d="${path}V260H0Z"/>${forest}</g>`;
+    }
+    function pine(x,y,h){
+      let p='M0 0L.5 -100L2 0Z';
+      for(let j=0;j<14;j++){
+        const t=-98+j*5.3,w=(j+4)*(.48+r()*.52);
+        p+=`M0 ${t}l-${w} ${r()*9+11}l${w} -4l${w*.95} ${r()*6}L0 ${t}Z`;
+      }
+      return `<path transform="translate(${x} ${y}) scale(${h/100})" d="${p}"/>`;
+    }
+    const far=ridge([[0,170],[170,148],[262,108],[328,121],[415,82],[470,104],[579,47],[602,55],[654,90],[712,70],[735,65],[789,88],[862,49],[930,83],[1000,38],[1100,55]],1,2.1);
+    const middle=ridge([[0,165],[120,135],[230,105],[292,140],[330,126],[415,101],[503,137],[599,96],[643,114],[705,94],[773,124],[828,104],[939,52],[995,93],[1100,37]],2,2.7);
+    const near=ridge([[0,190],[240,151],[330,142],[404,119],[460,140],[523,157],[602,139],[667,161],[781,126],[847,104],[882,108],[948,78],[1020,62],[1100,42]],3,1.8,.19);
+    const front=ridge([[0,260],[450,260],[743,231],[840,201],[894,164],[909,161],[951,137],[993,128],[1038,104],[1100,92]],4,2.6,.72);
+    const closest=ridge([[0,270],[804,255],[915,212],[977,194],[1039,161],[1100,144]],5,1.8,.48);
+    let flock='',water='',stars='',pines='';
+    for(let [x,y,w] of [[466,53,1],[502,40,.71],[534,62,.59],[435,71,.46],[414,61,.6]])flock+=`<path transform="translate(${x} ${y}) scale(${w}) rotate(-8)" d="M-12 -5Q-4 -4 0 1Q4 -7 12 -7Q5 -4 1 4L-1 4Q-5 -2 -12 -5" fill="var(--m5)"/>`;
+    for(let i=0;i<200;i++){
+      const x=220+r()*720,y=164+r()*66;
+      water+=`<path d="M${x} ${y}h${r()*60+2}" stroke="${Math.abs(716-x)<35?'var(--orb)':'var(--m4)'}" opacity="${.04+r()*.2}" stroke-width=".8"/>`;
+    }
+    for(let i=0;i<75;i++)stars+=`<circle cx="${200+r()*900}" cy="${r()*118}" r="${r()*1.1+.22}" fill="white" opacity="${r()*.7+.25}"/>`;
+    for(let [x,y,h] of [[960,208,38],[987,204,52],[1001,200,30],[1045,177,75],[1064,180,46],[1093,172,85],[934,215,27]])pines+=pine(x,y,h);
+    return `<svg viewBox="0 0 1100 230" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="var(--canvas)"/><stop offset=".68" stop-color="var(--sky)"/></linearGradient>
+      <linearGradient id="soft" x2="0" y2="1"><stop stop-color="var(--sky)" stop-opacity="0"/><stop offset="1" stop-color="var(--sky)" stop-opacity=".82"/></linearGradient>
+      <linearGradient id="lake" x2="0" y2="1"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--water)"/></linearGradient>
+      <radialGradient id="halo"><stop stop-color="var(--orb)" stop-opacity=".45"/><stop offset="1" stop-color="var(--orb)" stop-opacity="0"/></radialGradient>
+      <filter id="grain"><feTurbulence baseFrequency=".69" numOctaves="3" stitchTiles="stitch"/></filter>
+    </defs>
+    <path d="M0 0H1100V230H0Z" fill="url(#sky)"/><g class="stars">${stars}</g>
+    <circle cx="730" cy="71" r="100" fill="url(#halo)"/><circle cx="730" cy="71" r="36" fill="var(--orb)"/>
+    ${far}<path d="M0 60H1100V148H0Z" fill="url(#soft)"/>${middle}<path d="M0 100H1100V167H0Z" fill="url(#soft)"/>
+    ${near}<path d="M0 132H1100V169H0Z" fill="url(#soft)"/>
+    <path d="M0 165H1100V230H0Z" fill="url(#lake)"/>${water}
+    <path d="M10 145Q340 130 478 160L586 176 0 189Z" fill="var(--m3)" opacity=".8"/>
+    <path d="M0 166Q360 149 479 185L538 197 0 205Z" fill="var(--m4)" opacity=".76"/>
+    ${front}${closest}<g fill="var(--m5)">${pines}</g>
+    <g transform="translate(677 194)" fill="var(--m5)"><path d="M-27 -6 Q-4 -1 25 -6 L17 -1 H-18Z M-11 -4q6 -14 19 0Z M12 -4v-7l3 -1v8Z"/><circle cx="13.7" cy="-13" r="1.8"/><path d="M10 -12L27 1" stroke="var(--m5)" stroke-width="1"/></g>
+    <g class="birds">${flock}</g><rect width="1100" height="230" filter="url(#grain)" opacity=".17" style="mix-blend-mode:multiply"/>
+    </svg>`
+  }
+  const app = document.getElementById('sj-app');
+  const find = selector => app.querySelector(selector);
+  const stage = find('#sj-stage');
+  const themeButton = find('.sj-theme');
+  const top = document.querySelector('header.top');
+  const hero = find('.sj-hero');
+  const nav = find('.sj-nav');
+  const paths = {
+    home:'M3 10 12 3l9 7v10h-6v-7H9v7H3Z',
+    dm:'M2 12h5l3-9 4 18 3-9h5',
+    food:'M4 3v6q3 4 6 0V3M7 3v18M19 3q-6 4-4 11h4m0-11v18',
+    bodyStats:'M6 3H18Q20 3 20 5L22 19Q22 21 20 21H4Q2 21 2 19L4 5Q4 3 6 3ZM8 9q4-4 8 0m-4 1 2-3',
+    insights:'M3 20h18M5 16v-6m7 6V4m7 12v-4',
+    calendar:'M3 5h18v16H3ZM7 3v5m10-5v5M3 11h18M7 15h1m4 0h1m4 0h1',
+    moon:'M20.7 14A9.5 9.5 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z M17 3v5m-2.5-2.5h5',
+    sun:'M12 7a5 5 0 1 1-.01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19',
+  };
+  const icon = key => `<svg class="sj-glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="${paths[key]}"/></svg>`;
+  const {days, meta, wt, ex} = window.__D;
+  const {catalog, reports} = window.SJ;
+  const day = days.at(-1);
+  const minute = day.pts.at(-1)[0] % 1440;
+  const hhmm = [Math.floor(minute / 60), minute % 60].map(x => String(x).padStart(2,'0')).join(':');
+  const lastMeal = days.findLast(d => d.mealsCount);
+  const pages = new Map([
+    ['home',['总览','健康日记','',window.sjOverview]],
+    ['dm',['血糖','血糖记录',`<b>${days.length}</b> 天记录 · 每 <b>3</b> 分钟采样一次`]],
+    ['food',['饮食','饮食与营养',`已记录 <b>${meta.meals}</b> 个餐次 · 常吃食物 <b>${catalog.length}</b> 种`,window.sjFood]],
+    ['bodyStats',['身体','身体与恢复',`<b>${wt.pts.length}</b> 次称重 · <b>${ex.length}</b> 次完整运动记录`,window.sjBody]],
+    ['insights',['分析','身体变化分析',`<b>${reports.length}</b> 份归档报告 · 可导出周报和月报`,window.sjInsights]],
+  ]);
+  top.before(app);
+  find('.sj-mountains').innerHTML = landscape();
+  nav.innerHTML = [...pages].map(([key,[label]]) => `<a href="#${key}" data-route="${key}">${icon(key)}${label}</a>`).join('');
+  const [year, month, date] = day.d.split('-');
+  find('.sj-date').innerHTML = icon('calendar') + `${year} 年 ${Number(month)} 月 ${Number(date)} 日　星期${'日一二三四五六'[new Date(day.d).getUTCDay()]}`;
+  const info = document.getElementById('sj-data-info');
+  const time = find('.sj-time');
+  time.textContent = `数据至 ${month}/${date} ${hhmm}`;
+  time.onclick = () => info.showModal();
+  for(const [label,value] of [
+    ['血糖记录', meta.first + ' – ' + meta.last], ['最后采样', day.d+' '+hhmm],
+    ['最后一天采样数', day.pts.length+' / 480'], ['最近称重', wt.pts.at(-1)?.[0]], ['最近饮食', lastMeal?.d],
+  ]){
+    const dt=document.createElement('dt'), dd=document.createElement('dd');
+    dt.textContent=label;
+    dd.textContent=value || '未记录';
+    info.querySelector('dl').append(dt,dd);
+  }
+  document.querySelector('.sj-foot span').textContent = `飞书健康日记　${meta.first} – ${meta.last} · ${meta.samples.toLocaleString('zh-CN')} 个采样点`;
+  function reflectTheme() {
+    const dark = document.documentElement.dataset.mode === 'dark';
+    themeButton.innerHTML = icon(dark ? 'sun' : 'moon');
+    themeButton.title = dark ? '切换浅色模式' : '切换深色模式';
+    themeButton.setAttribute('aria-label', themeButton.title);
+  }
+  reflectTheme();
+  themeButton.onclick = () => {
+    const root = document.documentElement;
+    root.dataset.mode = root.dataset.mode === 'dark' ? 'light' : 'dark';
+    reflectTheme();
+    try {
+      localStorage.setItem('shanjian.theme',root.dataset.mode);
+    } catch {
+      themeButton.title += '（浏览器未允许保存偏好）';
+    }
+    window.dispatchEvent(new Event('sjthemechange'));
+  };
+  window.sjHero = (title, subtitle) => {
+    find('#sj-title').textContent = title;
+    find('.sj-hero p').innerHTML = subtitle;
+  };
+  function route() {
+    const part = location.hash.slice(1).split('&')[0] || 'home';
+    const key = pages.has(part) ? part : 'dm';
+    const [,title,subtitle,mount] = pages.get(key);
+    window.sjOverviewCleanup?.();
+    window.sjOverviewCleanup = null;
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    document.querySelector('#formula').hidden = true;
+    for (const link of nav.children) {
+      if (key === link.dataset.route) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    document.body.dataset.sjPage = key;
+    document.title = `膳笺 · ${title}`;
+    hero.classList.toggle('compact', key !== 'home');
+    top.hidden = key !== 'dm';
+    stage.hidden = key === 'dm';
+    stage.replaceChildren();
+    window.sjHero(title,subtitle);
+    if(key === 'dm') render();
+    else mount(stage);
+    window.scrollTo({top:0,left:0,behavior:'instant'});
+  }
+  window.sjNavigate = hash => {
+    const next = '#' + hash.replace(/^#/,'');
+    if (location.hash === next) route();
+    else location.hash = next;
+  };
+  window.addEventListener('hashchange',route);
+  route();
+})();
+</script>

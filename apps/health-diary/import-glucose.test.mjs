@@ -181,7 +181,32 @@ test('attachments are deduplicated by name and size on both the read and the imp
   const [other] = buildPlan({ analysis, file: { ...parsed, size: 2 }, existing, forceAttach: true }).dayUpserts;
   assert.deepEqual([other.attach, other.attachReason], [true, '上传']);
   const [plain] = buildPlan({ analysis, file: { ...parsed, size: 2 }, existing }).dayUpserts;
-  assert.deepEqual([plain.attach, plain.attachReason], [false, '当天已有血糖 Excel 附件']);
+  assert.deepEqual([plain.attach, plain.attachReason], [false, '原件统一归档于 2026-12-02']);
+});
+
+test('a new Excel is archived once even when every covered day already has an older attachment', () => {
+  const analysis = analyze(parsed);
+  const existing = { days: new Map(analysis.dates.map((date) => [date, {
+    record_id: `day-${date}`, '血糖 Excel': [{ name: 'older.xlsx', size: 1 }],
+  }])), meals: new Map(), report: null, slots: new Map() };
+  const plan = buildPlan({ analysis, file: parsed, existing });
+  assert.equal(plan.summary.attachments, 1);
+  assert.deepEqual(plan.dayUpserts.filter((item) => item.attach).map((item) => item.date), ['2026-12-02']);
+  assert.equal(buildPlan({ analysis, file: parsed, existing, attach: false }).summary.attachments, 0);
+  assert.equal(buildPlan({ analysis, file: parsed, existing, forceAttach: true }).summary.attachments, 2);
+
+  // 只要任意一天已经保存原件，同一文件就不再传到其他日期。
+  existing.days.get('2026-12-01')['血糖 Excel'].push({ name: parsed.name, size: parsed.size });
+  assert.equal(buildPlan({ analysis, file: parsed, existing }).summary.attachments, 0);
+  assert.equal(buildPlan({ analysis, file: parsed, existing, forceAttach: true }).summary.attachments, 1);
+});
+
+test('attachment resume progress prevents archiving the same file again on a different day', () => {
+  const analysis = analyze(parsed);
+  const existing = { days: new Map(), meals: new Map(), report: null, slots: new Map() };
+  const plan = buildPlan({ analysis, file: parsed, existing, resumed: { ids: {}, attachments: ['2026-12-01'] } });
+  assert.equal(plan.summary.attachments, 0);
+  assert.ok(plan.dayUpserts.every((item) => item.attachReason === '上次运行已上传'));
 });
 
 test('--overwrite leaves the eight points and APP-transcribed summaries alone, while a fuller sample count still updates', () => {

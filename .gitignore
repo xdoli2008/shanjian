@@ -6,6 +6,7 @@ node_modules/
 .impeccable/
 .codegraph/
 .orca/
+.playwright-cli/
 
 # 本地环境变量与凭据
 .env

@@ -1,0 +1,40 @@
+<style>
+.sj-popup{margin:auto;border:1px solid var(--line);border-radius:20px;color:var(--ink);background:var(--paper);padding:clamp(17px,4vw,28px);width:min(610px,94vw);max-height:86dvh;line-height:1.8;font-size:15px;overscroll-behavior:contain}
+.sj-popup::backdrop{background:#091a1b80;backdrop-filter:blur(4px)}
+.sj-popup h2{font:700 22px/1.6 var(--serif);margin-bottom:12px}
+.sj-popup h3{font-size:16px;margin:20px 0 5px;border-top:1px solid var(--line);padding-top:12px}
+.sj-popup p{margin:5px 0;color:var(--muted)}
+.sj-popup a{color:var(--jade);text-underline-offset:3px}
+.sj-popup button{float:right;padding:5px 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:inherit}
+#sj-data-info{width:min(470px,94vw)}
+#sj-data-info dl{display:grid;grid-template-columns:auto 1fr;margin:14px 0}
+#sj-data-info :is(dt,dd){border-bottom:1px solid var(--line);padding:10px 0;font-size:clamp(12px,3.4vw,15px)}
+#sj-data-info dd{text-align:right;font-weight:600}
+</style>
+<dialog id="sj-ref" class="sj-popup" aria-labelledby="sj-ref-title">
+<form method="dialog"><button>关闭</button></form>
+<h2 id="sj-ref-title">数据与参考依据</h2>
+<p>页面是上次构建时的飞书快照。血糖来自「每日总览」附件，按上海时间合并，同一采样时间只计一次。</p>
+<h3>血糖 · 管理范围与研究对照</h3>
+<p>3.9–10.0 mmol/L 是许多非妊娠成年糖尿病患者的常用管理范围。常见参考为范围内时间占比（TIR）＞70%，低于 3.9 的时间＜4%，低于 3.0 的时间＜1%，变异系数（CV）≤36%。分析规律通常看 14 天，数据覆盖至少 70%。个体目标请与医生确定。</p>
+<p>3.9–7.8 mmol/L 用于研究对照。96% 是特定无糖尿病研究人群的中位数。餐后升幅和波动分档仅帮助比较。疑似受压点默认保留。GMI 由传感器数据估计，不能代替化验。</p>
+<a href="https://diabetesjournals.org/care/article/49/Supplement_1/S132/163927/6-Glycemic-Goals-Hypoglycemia-and-Hyperglycemic" target="_blank" rel="noreferrer">ADA 2026</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/31127824/" target="_blank" rel="noreferrer">Shah 等，2019</a>
+<h3>体重与身体成分</h3>
+<p>BMI 为体重公斤数除以身高米数的平方。中国成人超重、肥胖筛查界值分别为 24、28 kg/m²，腰围参考界值为男性 90 cm、女性 85 cm。目标来自个人档案。体脂率只记录测量结果，建议同设备、相近条件下看趋势，不能把体重降幅直接视作减脂量。</p>
+<a href="https://www.nhc.gov.cn/wjw/ylyjs/202412/b3d40e0141834897808ce6c9dce76a60/files/1736390749000_59785.pdf" target="_blank" rel="noreferrer">国家卫健委《体重管理指导原则》</a> · <a href="https://www.nice.org.uk/guidance/ng246/chapter/Identifying-and-assessing-overweight-obesity-and-central-adiposity" target="_blank" rel="noreferrer">NICE 体成分评估</a>
+<h3>饮食与能量</h3>
+<p>优先用同款包装和已核实的常吃食物，按可食重量换算，区分生熟重和用油。未知留空。缺口仅在饮食确认完整、摄入和全天总消耗均已知时计算，运动消耗单列。食物升糖档案含混合餐分摊，不能视为单品实测。</p>
+<a href="https://nlc.chinanutri.cn/fq/" target="_blank" rel="noreferrer">中国食物营养成分查询平台</a> · <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noreferrer">USDA FoodData Central</a>
+<h3>归档覆盖</h3>
+<p id="sj-archive-summary"></p>
+</dialog>
+<script>
+{
+  const { purchases, curves, crossMeal } = window.SJ.archive;
+  document.getElementById('sj-archive-summary').textContent =
+    `另有 ${curves} 条餐后曲线采样，其中 ${crossMeal} 条跨餐，未与连续采样重复累加。购物记录共 ${purchases} 条，采购金额不计入当日进食成本。`;
+}
+document.addEventListener('click', event => {
+  if (event.target.closest('[data-sj-ref]')) document.getElementById('sj-ref').showModal();
+});
+</script>
