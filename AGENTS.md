@@ -2,6 +2,8 @@
 
 ## 当前运行方式
 
+开始前阅读根目录 [Agent.md](Agent.md) 的「先读设计与项目规则」「提交与数据保密」和 [design.md](design.md) 的现行设计基线。界面调整保留各页功能与数据点，按设计稿检查浅深色、桌面和移动端。未经用户明确要求不发布、不配置自动部署。
+
 膳笺现在是一个**健康助手**：入口是飞书健康记录 Agent（见 [Agent.md](Agent.md)），数据都在飞书多维表格「膳笺 · 健康日记」里。仓库里是围绕它的本地脚本——导入连续血糖 Excel、导出日报/周报、重建并发布健康看板。
 
 原来的膳笺 Web/PWA 应用（React + Vite 前端和它专用的两个 TypeScript 包）以及本地看板原型（`server.mjs` 和它伺服的静态页）已于 2026-12-10 删除，需要回溯时看 git 历史。
@@ -24,8 +26,9 @@ apps/health-diary/               健康助手的数据管线（ESM，Node.js 22 
   fix-swing-text.mjs             一次性修数脚本：把旧的「波动值」文本改成「餐后2h − 餐前」
   dashboard/                     健康看板：build.mjs + template.html + deploy.sh，数据流与依赖见其 README
   *.test.mjs                     与被测模块同目录的测试
-design/、design.md、PRODUCT.md、膳笺_产品需求文档_v1.0.docx
-                                 原膳笺应用的设计稿与需求文档，已不参与任何构建，是否保留待定
+design.md                        个人健康看板的现行设计基线与验收清单
+design/、PRODUCT.md、膳笺_产品需求文档_v1.0.docx
+                                 原菜谱应用的历史设计与需求，仅供回溯
 ```
 
 ## Build, Test, and Development Commands
@@ -36,7 +39,7 @@ design/、design.md、PRODUCT.md、膳笺_产品需求文档_v1.0.docx
 - `npm run test:diary`：全部测试（`node --test`，不联网）。
 - `npm run diary:import -- --file <xlsx> [--dry-run] [--overwrite] …`：把连续血糖 Excel 写进飞书健康日记。
 - `npm run diary:report -- --date YYYY-MM-DD`（或 `--week …`）：导出日报/周报 Markdown。
-- `npm run diary:dash`：从 `apps/health-diary/dashboard/data/*.xlsx` + 飞书重建 `apps/health-diary/dashboard/dist/index.html`。
+- `npm run diary:dash`：只从飞书表格和「每日总览」血糖 Excel 附件重建 `apps/health-diary/dashboard/dist/index.html`。本地只作缓存，不以本地导出文件补缺，附件与汇总冲突须核对。
 - `npm run diary:deploy`：把 dist 发布到 Cloudflare Pages；加 `-- --dry-run` 只做准备不上传。
 
 第一次在一个工作区使用前先绑定多维表格：`git config --local shanjian.feishu-base-url <飞书多维表格链接>`。链接只存在本地 Git 配置里，不入库。
@@ -53,4 +56,4 @@ ESM `.mjs`，单引号、分号、`camelCase`；消息和注释用中文，沿�
 
 ## Commit & Pull Request Guidelines
 
-提交信息用 `type: 中文说明`，例如 `feat: 健康看板搬进仓库——…`。PR 写明意图、涉及哪些表和脚本、验证命令与结果；看板有视觉改动时附前后截图。
+提交信息用 `type: 中文说明`。按 [Agent.md](Agent.md) 的「提交与数据保密」逐项检查，禁止提交个人健康数据、凭据、构建产物和临时文件。PR 写明意图、涉及哪些表和脚本、验证命令与结果。看板前后截图仅使用合成数据，真实截图只在本机核对。
