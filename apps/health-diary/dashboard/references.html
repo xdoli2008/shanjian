@@ -17,24 +17,31 @@
 <p>页面是上次构建时的飞书快照。血糖来自「每日总览」附件，按上海时间合并，同一采样时间只计一次。</p>
 <h3>血糖 · 管理范围与研究对照</h3>
 <p>3.9–10.0 mmol/L 是许多非妊娠成年糖尿病患者的常用管理范围。常见参考为范围内时间占比（TIR）＞70%，低于 3.9 的时间＜4%，低于 3.0 的时间＜1%，变异系数（CV）≤36%。分析规律通常看 14 天，数据覆盖至少 70%。个体目标请与医生确定。</p>
-<p>3.9–7.8 mmol/L 用于研究对照。96% 是特定无糖尿病研究人群的中位数。餐后升幅和波动分档仅帮助比较。疑似受压点默认保留。GMI 由传感器数据估计，不能代替化验。</p>
+<p>3.9–7.8 mmol/L 用于研究对照。96% 是特定无糖尿病研究人群的中位数。餐后升幅和波动分档仅帮助比较。疑似受压点默认保留。GMI 由传感器数据估计，参考 &lt;7.0%（多数非妊娠成人 HbA1c 目标），不能代替化验。</p>
 <a href="https://diabetesjournals.org/care/article/49/Supplement_1/S132/163927/6-Glycemic-Goals-Hypoglycemia-and-Hyperglycemic" target="_blank" rel="noreferrer">ADA 2026</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/31127824/" target="_blank" rel="noreferrer">Shah 等，2019</a>
 <h3>体重与身体成分</h3>
 <p>BMI 为体重公斤数除以身高米数的平方。中国成人超重、肥胖筛查界值分别为 24、28 kg/m²，腰围参考界值为男性 90 cm、女性 85 cm。目标来自个人档案。体脂率只记录测量结果，建议同设备、相近条件下看趋势，不能把体重降幅直接视作减脂量。</p>
 <a href="https://www.nhc.gov.cn/wjw/ylyjs/202412/b3d40e0141834897808ce6c9dce76a60/files/1736390749000_59785.pdf" target="_blank" rel="noreferrer">国家卫健委《体重管理指导原则》</a> · <a href="https://www.nice.org.uk/guidance/ng246/chapter/Identifying-and-assessing-overweight-obesity-and-central-adiposity" target="_blank" rel="noreferrer">NICE 体成分评估</a>
 <h3>饮食与能量</h3>
-<p>优先用同款包装和已核实的常吃食物，按可食重量换算，区分生熟重和用油。未知留空。缺口仅在饮食确认完整、摄入和全天总消耗均已知时计算，运动消耗单列。食物升糖档案含混合餐分摊，不能视为单品实测。</p>
-<a href="https://nlc.chinanutri.cn/fq/" target="_blank" rel="noreferrer">中国食物营养成分查询平台</a> · <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noreferrer">USDA FoodData Central</a>
+<p>优先用同款包装和已核实的常吃食物，按可食重量换算，区分生熟重和用油。未知留空。热量缺口按已记录餐次与全天总消耗计算，不要求先勾选饮食完整，运动消耗单列。当天缺口在网页按当前时间把全天总消耗按 24 小时等比折算（估算），减去截至当前已记录的餐次热量；新餐次写入飞书并重新构建发布后更新。食物升糖档案含混合餐分摊，不能视为单品实测。</p>
+<p>每日营养参考按减脂增肌、力量训练新手（运动量不大）估算：参考能量约 1500–1800 kcal（理想体重 73 kg × 轻体力 20–25 kcal/kg）；蛋白质按当前体重 × 1.2–1.5 g/kg（当前约 119–148 g），碳水按供能比 45%–60%（约 169–270 g），脂肪按 20%–30%（约 33–60 g），膳食纤维 25–30 g。绿色为范围内，橙色偏低，红色偏高；个体目标以医生或营养师方案为准。</p>
+<a href="https://www.nhc.gov.cn/sps/c100088/202402/9ba512ba8e314a47a181db11d2fa188d/files/1743476136267_20714.pdf" target="_blank" rel="noreferrer">成人肥胖食养指南（2024年版）</a> · <a href="https://www.nhc.gov.cn/cms-search/downFiles/4fcbecd2c18e46baaf291bf46c2b79cd.pdf" target="_blank" rel="noreferrer">成人糖尿病食养指南（2023年版）</a> · <a href="https://xhyxzz.pumch.cn/cn/article/pdf/preview/10.12290/xhyxzz.2021-0796.pdf" target="_blank" rel="noreferrer">超重/肥胖医学营养治疗指南（2021）解读</a> · <a href="https://nlc.chinanutri.cn/fq/" target="_blank" rel="noreferrer">中国食物营养成分查询平台</a> · <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noreferrer">USDA FoodData Central</a>
 <h3>归档覆盖</h3>
 <p id="sj-archive-summary"></p>
 </dialog>
 <script>
-{
-  const { purchases, curves, crossMeal } = window.SJ.archive;
-  document.getElementById('sj-archive-summary').textContent =
-    `另有 ${curves} 条餐后曲线采样，其中 ${crossMeal} 条跨餐，未与连续采样重复累加。购物记录共 ${purchases} 条，采购金额不计入当日进食成本。`;
-}
-document.addEventListener('click', event => {
-  if (event.target.closest('[data-sj-ref]')) document.getElementById('sj-ref').showModal();
-});
+(() => {
+  'use strict';
+  const refDialog = document.getElementById('sj-ref');
+  window.SJCore?.bindDialog?.(refDialog);
+  const {purchases = 0, curves = 0, crossMeal = 0} = window.SJ?.archive || {};
+  const summaryEl = document.getElementById('sj-archive-summary');
+  if (summaryEl) {
+    summaryEl.textContent =
+      `另有 ${curves} 条餐后曲线采样，其中 ${crossMeal} 条跨餐，未与连续采样重复累加。购物记录共 ${purchases} 条，采购金额不计入当日进食成本。`;
+  }
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-sj-ref]') && refDialog && !refDialog.open) refDialog.showModal();
+  });
+})();
 </script>

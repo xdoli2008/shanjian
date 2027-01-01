@@ -28,6 +28,11 @@ test('correlation rejects insufficient or constant inputs and preserves opposing
   assert.equal(math.correlation(Array.from({length:6},(_,i)=>[1,i])),null);
   assert.equal(math.correlation(Array.from({length:6},(_,i)=>[i,6-i])),-1);
 });
+test('sleep pairs link each sleep day to next-day mean glucose and skip missing neighbors', () => {
+  const D={days:[{d:'2025-05-15',mg:6},{d:'2025-05-16',mg:7},{d:'2025-05-18',mg:8}]};
+  const SJ={daily:[{d:'2025-05-15',sleep:420},{d:'2025-05-16',sleep:400},{d:'2025-05-17',sleep:450},{d:'2025-05-18',sleep:430}]};
+  assert.deepEqual(json(math.sleepPairs(D,SJ,math.span('2025-05-18','week'))),[{d:'2025-05-15',next:'2025-05-16',sleep:420,mg:7}]);
+});
 test('analysis excludes incomplete carbohydrate records and exercise after the next meal', () => {
   const D={days:[{d:'2025-05-15',pts:[[20*60,8],[21*60,7]],mealSlots:[{time:'12:00',carb:40,partial:{carb:true}},{time:'13:00',carb:0}]}],
     meals:[{d:'2025-05-15',t:'12:00',amp:2},{d:'2025-05-15',t:'13:00',amp:1}],ex:[{d:'2025-05-15',t0:'13:30',t1:'14:00'}]};
@@ -67,4 +72,30 @@ test('journal view keeps controls, data sections and escaped archive slots witho
   assert.match(container.innerHTML,/&lt;img src=x&gt;/);
   assert.doesNotMatch(container.innerHTML,/<img src=x>/);
   assert.equal(typeof controls.get('#si-download').onclick,'function');
+});
+
+test('handles days without glucose samples and empty datasets without throwing', () => {
+  context.window.__D={
+    days:[
+      {d:'2025-05-14',cover:0,pts:[],mg:null,tir:null,cv:null,mealSlots:[],complete:true,intake:1600,weight:72},
+      {d:'2025-05-15',cover:0,pts:[],mg:null,tir:null,cv:null,mealSlots:[],complete:false,intake:null,weight:null},
+    ],
+    meals:[],
+    ex:[],
+  };
+  context.window.SJ={daily:[{d:'2025-05-14',sleep:420}],reports:[]};
+  const controls=new Map();
+  const container={innerHTML:'',querySelector(id){if(!controls.has(id))controls.set(id,{});return controls.get(id);}};
+  const cleanup=context.window.sjInsights(container);
+  assert.equal(typeof cleanup,'function');
+  assert.match(container.innerHTML,/<td>有血糖采样天数<\/td><td>0\/14<\/td>/);
+  const text=math.reportText(math.analyze(context.window.__D,math.span('2025-05-15','week')),math.span('2025-05-15','week'),context.window.SJ);
+  assert.match(text,/原始采样 0 点/);
+  assert.match(text,/完整日摄入均值 1600 kcal，样本 1 天/);
+
+  context.window.__D={days:[],meals:[],ex:[]};
+  const emptyContainer={innerHTML:'',querySelector(){return null;}};
+  const emptyCleanup=context.window.sjInsights(emptyContainer);
+  assert.equal(typeof emptyCleanup,'function');
+  assert.match(emptyContainer.innerHTML,/暂无健康数据/);
 });

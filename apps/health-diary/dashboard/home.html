@@ -10,7 +10,7 @@
       </a>
       <nav class="sj-nav" aria-label="健康主题"></nav>
       <div class="sj-actions">
-        <button class="sj-time" aria-haspopup="dialog" aria-controls="sj-data-info"></button>
+        <button class="sj-time" aria-haspopup="dialog" aria-controls="sj-data-info" aria-label="查看数据进度与覆盖详情"></button>
         <button class="sj-theme" id="theme" aria-label="切换深浅主题"></button>
       </div>
     </div>
@@ -38,19 +38,23 @@
 <script>
 (() => {
   'use strict';
-  // 使用固定种子生成层叠山脊，切换主题和视图时保持构图不变。
+  const C = window.SJCore || {};
+  const inDay = C.inDay || (m => ((m % 1440) + 1440) % 1440);
+  const formatClock = C.clock || (m => [Math.floor(m / 60), m % 60].map(x => String(x).padStart(2, '0')).join(':'));
+  // 使用固定种子生成层叠山脊，步长 5px 平衡轮廓精度与 SVG 节点数量。
   function landscape(){
     let seed=7286;
     const r=()=> (seed=seed*16807%2147483647)/2147483647;
     function ridge(line,fill,rough,wood=0){
       let path='',forest='',offset=0,k=1;
-      for(let x=0;x<=1100;x+=1){
+      const step=5,woodProb=wood?Math.min(1,wood*step):0;
+      for(let x=0;x<=1100;x+=step){
         while(line[k][0]<x) k++;
         const [a,b]=line[k-1],[c,d]=line[k];
-        offset=offset*.92+(r()-.5)*rough;
+        offset=offset*.66+(r()-.5)*rough*2.1;
         const y=b+(d-b)*(x-a)/(c-a)+offset;
         path+=(x?'L':'M')+x+' '+y.toFixed(1);
-        if(wood&&r()<wood)forest+=pine(x,y+1,2+(x/1100)**7*(4+r()*15));
+        if(woodProb&&r()<woodProb)forest+=pine(x,y+1,2+(x/1100)**7*(4+r()*15));
       }
       return `<g fill="var(--m${fill})"><path d="${path}V260H0Z"/>${forest}</g>`;
     }
@@ -93,7 +97,7 @@
     ${front}${closest}<g fill="var(--m5)">${pines}</g>
     <g transform="translate(677 194)" fill="var(--m5)"><path d="M-27 -6 Q-4 -1 25 -6 L17 -1 H-18Z M-11 -4q6 -14 19 0Z M12 -4v-7l3 -1v8Z"/><circle cx="13.7" cy="-13" r="1.8"/><path d="M10 -12L27 1" stroke="var(--m5)" stroke-width="1"/></g>
     <g class="birds">${flock}</g><rect width="1100" height="230" filter="url(#grain)" opacity=".17" style="mix-blend-mode:multiply"/>
-    </svg>`
+    </svg>`;
   }
   const app = document.getElementById('sj-app');
   const find = selector => app.querySelector(selector);
@@ -113,38 +117,64 @@
     sun:'M12 7a5 5 0 1 1-.01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19',
   };
   const icon = key => `<svg class="sj-glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"><path d="${paths[key]}"/></svg>`;
-  const {days, meta, wt, ex} = window.__D;
-  const {catalog, reports} = window.SJ;
-  const day = days.at(-1);
-  const minute = day.pts.at(-1)[0] % 1440;
-  const hhmm = [Math.floor(minute / 60), minute % 60].map(x => String(x).padStart(2,'0')).join(':');
-  const lastMeal = days.findLast(d => d.mealsCount);
+  const D = window.__D || {};
+  const days = D.days || [], meta = D.meta || {}, wt = D.wt || {pts: []}, ex = D.ex || [];
+  const SJ = window.SJ || {};
+  const catalog = SJ.catalog || [], reports = SJ.reports || [];
+  const lastGlucoseDay = [...days].reverse().find(d => d.pts?.length);
+  const latestDay = days.at(-1) || null;
+  const displayDay = lastGlucoseDay || latestDay;
+  const lastPoint = lastGlucoseDay?.pts?.at(-1);
+  const hhmm = lastPoint ? formatClock(inDay(lastPoint[0])) : null;
+  const lastMeal = [...days].reverse().find(d => d.mealsCount || d.mealSlots?.length);
   const pages = new Map([
     ['home',['总览','健康日记','',window.sjOverview]],
     ['dm',['血糖','血糖记录',`<b>${days.length}</b> 天记录 · 每 <b>3</b> 分钟采样一次`]],
-    ['food',['饮食','饮食与营养',`已记录 <b>${meta.meals}</b> 个餐次 · 常吃食物 <b>${catalog.length}</b> 种`,window.sjFood]],
-    ['bodyStats',['身体','身体与恢复',`<b>${wt.pts.length}</b> 次称重 · <b>${ex.length}</b> 次完整运动记录`,window.sjBody]],
+    ['food',['饮食','饮食与营养',`已记录 <b>${meta.meals ?? 0}</b> 个餐次 · 常吃食物 <b>${catalog.length}</b> 种`,window.sjFood]],
+    ['bodyStats',['身体','身体与恢复',`<b>${(wt.pts || []).length}</b> 次称重 · <b>${ex.length}</b> 次完整运动记录`,window.sjBody]],
     ['insights',['分析','身体变化分析',`<b>${reports.length}</b> 份归档报告 · 可导出周报和月报`,window.sjInsights]],
   ]);
-  top.before(app);
+  top?.before(app);
   find('.sj-mountains').innerHTML = landscape();
   nav.innerHTML = [...pages].map(([key,[label]]) => `<a href="#${key}" data-route="${key}">${icon(key)}${label}</a>`).join('');
-  const [year, month, date] = day.d.split('-');
-  find('.sj-date').innerHTML = icon('calendar') + `${year} 年 ${Number(month)} 月 ${Number(date)} 日　星期${'日一二三四五六'[new Date(day.d).getUTCDay()]}`;
+  if (displayDay?.d) {
+    const [year, month, date] = displayDay.d.split('-');
+    find('.sj-date').innerHTML = icon('calendar') + `${year} 年 ${Number(month)} 月 ${Number(date)} 日　星期${'日一二三四五六'[new Date(displayDay.d + 'T00:00:00Z').getUTCDay()]}`;
+  } else {
+    find('.sj-date').innerHTML = icon('calendar') + '等待首次健康记录';
+  }
   const info = document.getElementById('sj-data-info');
+  C.bindDialog?.(info);
   const time = find('.sj-time');
-  time.textContent = `数据至 ${month}/${date} ${hhmm}`;
-  time.onclick = () => info.showModal();
+  if (lastGlucoseDay && hhmm) {
+    const [, month, date] = lastGlucoseDay.d.split('-');
+    time.textContent = `数据至 ${month}/${date} ${hhmm}`;
+  } else if (latestDay?.d) {
+    const [, month, date] = latestDay.d.split('-');
+    time.textContent = `记录至 ${month}/${date}`;
+  } else {
+    time.textContent = '暂无数据';
+  }
+  time.onclick = () => info?.showModal();
+  const glucoseRange = meta.first && meta.last ? `${meta.first} – ${meta.last}` : '未记录';
   for(const [label,value] of [
-    ['血糖记录', meta.first + ' – ' + meta.last], ['最后采样', day.d+' '+hhmm],
-    ['最后一天采样数', day.pts.length+' / 480'], ['最近称重', wt.pts.at(-1)?.[0]], ['最近饮食', lastMeal?.d],
+    ['血糖记录', glucoseRange],
+    ['最后采样', lastGlucoseDay && hhmm ? `${lastGlucoseDay.d} ${hhmm}` : null],
+    ['最后采样日点数', lastGlucoseDay ? `${lastGlucoseDay.pts.length} / 480` : null],
+    ['最近称重', wt.pts?.at(-1)?.[0]],
+    ['最近饮食', lastMeal?.d],
   ]){
     const dt=document.createElement('dt'), dd=document.createElement('dd');
     dt.textContent=label;
     dd.textContent=value || '未记录';
     info.querySelector('dl').append(dt,dd);
   }
-  document.querySelector('.sj-foot span').textContent = `飞书健康日记　${meta.first} – ${meta.last} · ${meta.samples.toLocaleString('zh-CN')} 个采样点`;
+  const footSpan = document.querySelector('.sj-foot span');
+  if (footSpan) {
+    footSpan.textContent = meta.first && meta.last
+      ? `飞书健康日记　${meta.first} – ${meta.last} · ${(meta.samples ?? 0).toLocaleString('zh-CN')} 个采样点`
+      : '飞书健康日记　暂无采样数据';
+  }
   function reflectTheme() {
     const dark = document.documentElement.dataset.mode === 'dark';
     themeButton.innerHTML = icon(dark ? 'sun' : 'moon');
@@ -167,14 +197,25 @@
     find('#sj-title').textContent = title;
     find('.sj-hero p').innerHTML = subtitle;
   };
+  let activeCleanup = null;
+  let activeKey = null;
   function route() {
-    const part = location.hash.slice(1).split('&')[0] || 'home';
+    const rawHash = location.hash.slice(1);
+    const part = rawHash.split('&')[0] || 'home';
     const key = pages.has(part) ? part : 'dm';
     const [,title,subtitle,mount] = pages.get(key);
+    if (typeof activeCleanup === 'function') {
+      activeCleanup();
+      activeCleanup = null;
+    }
     window.sjOverviewCleanup?.();
     window.sjOverviewCleanup = null;
+    if (activeKey === 'dm' && key !== 'dm') {
+      window.sjGlucose?.unmount?.();
+    }
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-    document.querySelector('#formula').hidden = true;
+    const formula = document.querySelector('#formula');
+    if (formula) formula.hidden = true;
     for (const link of nav.children) {
       if (key === link.dataset.route) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
@@ -182,12 +223,18 @@
     document.body.dataset.sjPage = key;
     document.title = `膳笺 · ${title}`;
     hero.classList.toggle('compact', key !== 'home');
-    top.hidden = key !== 'dm';
+    if (top) top.hidden = key !== 'dm';
     stage.hidden = key === 'dm';
     stage.replaceChildren();
     window.sjHero(title,subtitle);
-    if(key === 'dm') render();
-    else mount(stage);
+    activeKey = key;
+    if (key === 'dm') {
+      if (window.sjGlucose?.mount) window.sjGlucose.mount(rawHash);
+      else window.render?.();
+    } else if (typeof mount === 'function') {
+      const cleanup = mount(stage);
+      if (typeof cleanup === 'function') activeCleanup = cleanup;
+    }
     window.scrollTo({top:0,left:0,behavior:'instant'});
   }
   window.sjNavigate = hash => {

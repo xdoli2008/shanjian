@@ -7,16 +7,35 @@ import { fileURLToPath } from 'node:url';
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), 'deploy.sh');
 const isWslBash = (path) => /[\\/](?:system32|sysnative|windowsapps)[\\/]bash\.exe$/i.test(path);
 
+function findGitExecPathDefault() {
+  const result = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true });
+  if (result.status !== 0 || !result.stdout) return null;
+  return result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
+}
+
 function findGitExecutable() {
   const result = spawnSync('where', ['git'], { encoding: 'utf8', windowsHide: true });
   if (result.status !== 0 || !result.stdout) return null;
   return result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
 }
 
+function gitRootCandidatesFromExecPath(execPath) {
+  const roots = [];
+  let cur = execPath;
+  for (let i = 0; i < 4; i++) {
+    const parent = dirname(cur);
+    if (!parent || parent === cur) break;
+    roots.push(parent);
+    cur = parent;
+  }
+  return roots;
+}
+
 export function findBash({
   platform = process.platform,
   env = process.env,
   exists = existsSync,
+  findGitExecPath = findGitExecPathDefault,
   findGit = findGitExecutable,
 } = {}) {
   if (platform !== 'win32') return 'bash';
@@ -28,6 +47,12 @@ export function findBash({
   }
 
   const candidates = [];
+  const execPath = findGitExecPath();
+  if (execPath) {
+    for (const root of gitRootCandidatesFromExecPath(execPath)) {
+      candidates.push(join(root, 'bin', 'bash.exe'), join(root, 'usr', 'bin', 'bash.exe'));
+    }
+  }
   const gitPath = findGit();
   if (gitPath) {
     const gitRoot = dirname(dirname(gitPath));
@@ -47,8 +72,9 @@ export function findBash({
 export function runDeploy(argv = process.argv.slice(2), options = {}) {
   const bash = findBash(options);
   const target = (options.scriptPath ?? scriptPath).replaceAll('\\', '/');
+  const normalizedArgv = argv.map((arg) => (arg.startsWith('-') ? arg : arg.replaceAll('\\', '/')));
   const spawn = options.spawn ?? spawnSync;
-  return spawn(bash, [target, ...argv], { stdio: 'inherit' });
+  return spawn(bash, [target, ...normalizedArgv], { stdio: 'inherit' });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,20 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadFeishuSource } from './source.mjs';
+import { loadFeishuSource, tableFields } from './source.mjs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const t = Date.parse('2025-05-15T12:00:00+08:00');
-function fixture({ count = 1, conflict = false, fail = false, missing = false } = {}) {
+function fixture({ count = 1, conflict = false, fail = false, missing = false, extraDayRows = [], attachments } = {}) {
   const calls = [];
+  const logs = [];
   return {
     cacheDirectory: null,
     calls,
+    logs,
+    log: (msg) => logs.push(msg),
     readRecords: async (table, filter, projection) => {
-      assert.deepEqual(projection, []);
-      return table === '每日总览' ? [{ record_id: 'day', 日期: '2025-05-15', '血糖监测点数': count,
-        '血糖 Excel': missing ? [] : [{ name: 'a.xlsx', file_token: 'a' }, { name: 'b.xlsx', file_token: 'b' }] }] : [];
+      assert.deepEqual(projection, tableFields[table]);
+      return table === '每日总览' ? [
+        { record_id: 'day', 日期: '2025-05-15', '血糖监测点数': count,
+          '血糖 Excel': missing ? [] : (attachments ?? [{ name: 'a.xlsx', file_token: 'a', size: 100 }, { name: 'b.xlsx', file_token: 'b', size: 200 }]) },
+        ...extraDayRows,
+      ] : [];
     },
     readWorkbook: async (row, token) => {
       calls.push([row, token]);
@@ -68,4 +74,47 @@ test('does not fall back after a table read error and rejects exercise conflicts
     return parsed;
   };
   await assert.rejects(loadFeishuSource(source), /运动事件冲突/);
+});
+
+test('projects explicit allowlist fields and excludes sensitive raw-note columns', () => {
+  assert.ok(!tableFields['个人档案'].includes('病情说明'));
+  assert.ok(!tableFields['餐次记录'].includes('豆包原文或备注'));
+  assert.ok(!tableFields['食物明细'].includes('备注'));
+  assert.ok(!tableFields['常吃食物'].includes('来源和备注'));
+  assert.ok(!tableFields['购物记录'].includes('备注'));
+  assert.ok(tableFields['每日总览'].includes('数据来源和备注'));
+  assert.ok(tableFields['每日总览'].includes('运动明细'));
+});
+
+test('allows screenshot-only days without Excel attachments by logging a warning instead of blocking', async () => {
+  const source = fixture({
+    extraDayRows: [{ record_id: 'day2', 日期: '2025-05-16', '血糖监测点数': 480, '血糖 Excel': [] }],
+  });
+  const input = await loadFeishuSource(source);
+  assert.equal(input.samples.length, 1);
+  assert.ok(source.logs.some((line) => line.includes('2025-05-16') && line.includes('纯截图日')));
+});
+
+test('deduplicates re-uploaded Excel attachments with identical name and size', async () => {
+  const source = fixture({
+    attachments: [
+      { name: 'same.xlsx', file_token: 'tok1', size: 1234 },
+      { name: 'same.xlsx', file_token: 'tok2', size: 1234 },
+      { name: 'same.xlsx', file_token: 'tok3', size: 5678 },
+    ],
+  });
+  await loadFeishuSource(source);
+  assert.deepEqual(source.calls, [['day', 'tok1'], ['day', 'tok3']]);
+});
+
+test('degrades gracefully with a warning when cache write fails', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'shanjian-source-badcache-'));
+  const blockingFile = join(directory, 'not-a-dir');
+  try {
+    await writeFile(blockingFile, 'x', 'utf8');
+    const source = { ...fixture({ attachments: [{ name: 'a.xlsx', file_token: 'a', size: 100 }] }), cacheDirectory: blockingFile };
+    const input = await loadFeishuSource(source);
+    assert.equal(input.samples.length, 1);
+    assert.ok(source.logs.some((line) => line.includes('缓存写入失败') && line.includes('降级')));
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -1,0 +1,146 @@
+<script>
+(() => {
+  'use strict';
+  const ESC_MAP = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ESC_MAP[ch]);
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  const num = value => finite(value) ? value : null;
+  const fmt = (value, digits = 1) => finite(value) ? value.toFixed(digits) : '—';
+  const inDay = minute => ((minute % 1440) + 1440) % 1440;
+  const clock = minute => {
+    const total = Math.floor(Number(minute) || 0);
+    const hours = Math.floor(total / 60);
+    const mins = ((total % 60) + 60) % 60;
+    return String(hours).padStart(2, '0') + ':' + String(mins).padStart(2, '0');
+  };
+  const hhmm = minute => clock(minute);
+  const shNow = () => {
+    const t = new Date(Date.now() + 28800000);
+    return {d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes()};
+  };
+
+  const mealSlotsOf = day => {
+    if (!day) return [];
+    if (Array.isArray(day.mealSlots)) return day.mealSlots;
+    if (Array.isArray(day.meals)) return day.meals;
+    if (Array.isArray(day.mealSlots?.slots)) return day.mealSlots.slots;
+    return [];
+  };
+
+  const tdeeOf = day => {
+    if (!day) return null;
+    if (finite(day.tdee)) return {v: day.tdee, approx: false};
+    if (finite(day.bmr) && finite(day.activityFactor) && day.activityFactor > 0) {
+      return {v: Math.round(day.bmr * day.activityFactor), approx: true};
+    }
+    return null;
+  };
+
+  const intakeUpTo = (day, minutes) => {
+    const cutoff = hhmm(minutes);
+    const eaten = mealSlotsOf(day).filter(m => String(m?.time ?? '') <= cutoff);
+    const known = eaten.filter(m => finite(m?.kcal));
+    const partial = eaten.length > 0 && (known.length < eaten.length || eaten.some(m => Boolean(m?.partial?.kcal)));
+    return {
+      meals: eaten,
+      intake: known.length ? known.reduce((sum, m) => sum + m.kcal, 0) : null,
+      partial,
+    };
+  };
+
+  const balanceView = (day, now = shNow()) => {
+    if (!day) {
+      return {live: false, tdee: null, intake: null, meals: [], partial: false, partialUp: false, spent: null, deficit: null, now};
+    }
+    const live = day.d === now.d;
+    const tdee = tdeeOf(day);
+    if (live) {
+      const up = intakeUpTo(day, now.m);
+      const spent = tdee ? tdee.v * now.m / 1440 : null;
+      const deficit = tdee && up.intake !== null && !up.partial ? Math.round((spent - up.intake) * 10) / 10 : null;
+      return {live, tdee, intake: up.intake, meals: up.meals, partial: up.partial, partialUp: up.partial, spent, deficit, now};
+    }
+    const partial = Boolean(day.partial?.intake);
+    return {
+      live,
+      tdee,
+      intake: finite(day.intake) ? day.intake : null,
+      meals: mealSlotsOf(day),
+      partial,
+      partialUp: partial,
+      spent: tdee ? tdee.v : null,
+      deficit: finite(day.deficit) ? day.deficit : null,
+      now,
+    };
+  };
+
+  const energyView = (day, now = shNow()) => balanceView(day, now);
+
+  const macroRefs = latestWeight => ({
+    carb: [169, 270],
+    prot: finite(latestWeight) ? [Math.round(latestWeight * 1.2), Math.round(latestWeight * 1.5)] : [119, 148],
+    fat: [33, 60],
+    fiber: [25, 30],
+  });
+
+  const nutrientState = (key, value, refs) => {
+    const range = refs?.[key];
+    return finite(value) && range ? (value < range[0] ? 'low' : value > range[1] ? 'high' : 'ok') : '';
+  };
+
+  const boundDialogs = new WeakSet();
+  const bindDialog = dialog => {
+    if (!dialog || boundDialogs.has(dialog)) return () => {};
+    boundDialogs.add(dialog);
+    let returnFocus = null;
+    if (typeof dialog.showModal === 'function') {
+      const nativeShowModal = dialog.showModal.bind(dialog);
+      dialog.showModal = function showModalWithFocus() {
+        const active = document.activeElement;
+        returnFocus = active instanceof HTMLElement && !dialog.contains(active) ? active : null;
+        return nativeShowModal();
+      };
+    }
+    const onClick = event => {
+      if (event.target !== dialog) return;
+      if (event.clientX === 0 && event.clientY === 0) return;
+      const rect = dialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+        dialog.close();
+      }
+    };
+    const onClose = () => {
+      const target = returnFocus;
+      returnFocus = null;
+      if (target && target.isConnected && typeof target.focus === 'function') {
+        target.focus({preventScroll: true});
+      }
+    };
+    dialog.addEventListener('click', onClick);
+    dialog.addEventListener('close', onClose);
+    return () => {
+      dialog.removeEventListener('click', onClick);
+      dialog.removeEventListener('close', onClose);
+      boundDialogs.delete(dialog);
+    };
+  };
+
+  window.SJCore = {
+    esc,
+    num,
+    finite,
+    fmt,
+    clock,
+    hhmm,
+    inDay,
+    shNow,
+    tdeeOf,
+    intakeUpTo,
+    balanceView,
+    energyView,
+    macroRefs,
+    nutrientState,
+    bindDialog,
+  };
+})();
+</script>

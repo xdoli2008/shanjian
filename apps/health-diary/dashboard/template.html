@@ -213,7 +213,8 @@ main { padding-bottom: 64px; }
 .reset-zoom:focus-visible { outline-color: var(--chart-key-point); }
 .day-figure .figure-head { min-height: 32px; }
 .chart-hint { margin: 0 0 8px; color: var(--axis); font-size: 12px; }
-#day-plot { position: relative; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+#day-plot { position: relative; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; cursor: crosshair; border-radius: 8px; }
+#day-plot:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
 .chart-selection { fill: var(--trace); fill-opacity: 0.16; stroke: var(--trace); stroke-width: 1; }
 .chart-guide line { stroke-width: 1; stroke-opacity: 0.65; }
 .chart-guide.is-snapped line { stroke: var(--chart-key-point); stroke-width: 2; stroke-opacity: 1; }
@@ -651,9 +652,9 @@ button.diet-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -
 .diet-reaction b { color: var(--ink); font-weight: 600; }
 .macro-bar-wrap { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .macro-bar { display: flex; height: 6px; gap: 2px; border-radius: 4px; overflow: hidden; background: var(--raised); }
-.macro-bar .m-carb { background: #1f4454; }
-.macro-bar .m-prot { background: #4a7c8c; }
-.macro-bar .m-fat { background: #9db4be; }
+.macro-bar .m-carb, .macro-bar-legend .m-carb { background: var(--jade); }
+.macro-bar .m-prot, .macro-bar-legend .m-prot { background: var(--weight, #527cb7); }
+.macro-bar .m-fat, .macro-bar-legend .m-fat { background: var(--food, #c57135); }
 .macro-bar-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 11px; color: var(--secondary); }
 .macro-bar-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .macro-bar-legend i { width: 6px; height: 6px; border-radius: 2px; display: inline-block; }
@@ -826,7 +827,7 @@ button.diet-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -
   .energy-period { grid-template-columns: minmax(0, 1fr); }
   .findings-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 767px) {
+@media (max-width: 740px) {
   body { overflow-wrap: anywhere; }
   .shell { width: calc(100% - 32px); }
   .top { position: sticky; z-index: 8; top: 0; margin-bottom: 56px; }
@@ -1051,9 +1052,9 @@ button.period-line:hover { background: var(--subtle); }
 .energy-section { --energy-intake: var(--jade); --energy-activity: var(--move); --energy-total: var(--ink); --energy-cost: var(--jade); --energy-gap: var(--lo); --energy-amber: var(--hi); --energy-ok: var(--jade); }
 .energy-key .energy-balance { background: var(--lo-bg); border-color: var(--lo); }
 .energy-plot-bars .energy-cost-bar { background: var(--jade); }
-.macro-bar .m-carb { background: var(--jade); }
-.macro-bar .m-prot { background: #7ca9bd; }
-.macro-bar .m-fat { background: #bb9a68; }
+.macro-bar .m-carb, .macro-bar-legend .m-carb { background: var(--jade); }
+.macro-bar .m-prot, .macro-bar-legend .m-prot { background: var(--weight, #527cb7); }
+.macro-bar .m-fat, .macro-bar-legend .m-fat { background: var(--food, #c57135); }
 .low-tbrs > div { border-radius: 12px; }
 .coverage-day::before { border-radius: 4px; }
 .weight-now strong, .low-tbr-value { font-family: Arial, var(--font-sans); font-weight: 600; letter-spacing: -.035em; }
@@ -1070,7 +1071,7 @@ button.period-line:hover { background: var(--subtle); }
   .view-actions { margin-left: auto; }
 }
 @media (max-width: 810px) { .shell { width: 96%; } }
-@media (max-width: 767px) {
+@media (max-width: 740px) {
   .top { position: relative; top: auto; z-index: 8; margin-bottom: 56px; }
   .topin { display: flex; flex-wrap: nowrap; min-height: 44px; padding-block: 0; }
   .top .coverage { flex: 1; order: 0; font-size: 12px; }
@@ -1145,30 +1146,60 @@ button.period-line:hover { background: var(--subtle); }
     <div id="zoom-plot"></div>
   </dialog>
 </template>
-<script>window.__D={};</script>
+<script>window.__D = {};</script>
 <script>
-const D = window.__D;
-const DAYS = D.days.map(day => day.d);
-const byDay = Object.fromEntries(D.days.map(day => [day.d, day]));
-const eight = Object.fromEntries(D.eight.map(day => [day.d, day]));
-const glanceByDay = Object.fromEntries(D.glance.map(day => [day.d, day]));
+(() => {
+'use strict';
+const C = window.SJCore || {};
+const D = window.__D || {};
+const rawDays = Array.isArray(D.days) ? D.days : [];
+const DAYS = rawDays.map(day => day.d);
+const byDay = Object.fromEntries(rawDays.map(day => [day.d, day]));
+const eight = Object.fromEntries((D.eight || []).map(day => [day.d, day]));
+const glanceByDay = Object.fromEntries((D.glance || []).map(day => [day.d, day]));
 function groupByDay(events) {
   const groups = {};
-  for (const event of events) (groups[event.d] ||= []).push(event);
+  for (const event of events || []) (groups[event.d] ||= []).push(event);
   return groups;
 }
 const mealsBy = groupByDay(D.meals);
 const exBy = groupByDay(D.ex);
-const latest = DAYS.at(-1);
-// 当天刚开始时数据不全，默认落到最近一个覆盖过半的日子
-const anchorDay = [...D.days].reverse().find(day => (day.cover ?? 0) >= 50)?.d ?? latest;
+const latest = DAYS.at(-1) || null;
+// 当天刚开始时数据不全，默认落到最近一个有采样且覆盖过半的日子，其次落到最近有采样日
+const anchorDay = [...rawDays].reverse().find(day => (day.pts?.length || 0) > 0 && (day.cover ?? 0) >= 50)?.d
+  ?? [...rawDays].reverse().find(day => (day.pts?.length || 0) > 0)?.d
+  ?? latest;
 let mode = 'day', anchor = anchorDay;
 let zoomRange = null, mealFilter = '早餐';
-let excludeCompression = false, dayStats, overallStats;
+let excludeCompression = false, dayStats = {}, overallStats = null;
+let active = false;
 
 const $ = selector => document.querySelector(selector);
-const mobileView = matchMedia('(max-width: 767px)');
-const escapeHTML = value => String(value ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
+const mobileView = matchMedia('(max-width: 740px)');
+const escapeHTML = C.esc || (value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c])));
+const finite = C.finite || (v => typeof v === 'number' && Number.isFinite(v));
+const shNow = C.shNow || (() => {
+  const t = new Date(Date.now() + 28800000);
+  return {d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes()};
+});
+const balanceView = C.balanceView || ((day, now = shNow()) => {
+  if (!day) return {live: false, tdee: null, intake: null, meals: [], partial: false, partialUp: false, spent: null, deficit: null, now};
+  const slots = Array.isArray(day.mealSlots) ? day.mealSlots : Array.isArray(day.mealSlots?.slots) ? day.mealSlots.slots : [];
+  const tdee = finite(day.tdee) ? {v: day.tdee, approx: false}
+    : finite(day.bmr) && finite(day.activityFactor) && day.activityFactor > 0 ? {v: Math.round(day.bmr * day.activityFactor), approx: true} : null;
+  const live = day.d === now.d;
+  if (live) {
+    const cutoff = clock(now.m);
+    const eaten = slots.filter(m => String(m?.time ?? '') <= cutoff);
+    const known = eaten.filter(m => finite(m?.kcal));
+    const partial = eaten.length > 0 && (known.length < eaten.length || eaten.some(m => Boolean(m?.partial?.kcal)));
+    const intake = known.length ? known.reduce((s, m) => s + m.kcal, 0) : null;
+    const spent = tdee ? tdee.v * now.m / 1440 : null;
+    return {live, tdee, intake, meals: eaten, partial, partialUp: partial, spent, deficit: tdee && intake !== null && !partial ? Math.round((spent - intake) * 10) / 10 : null, now};
+  }
+  const partial = Boolean(day.partial?.intake);
+  return {live, tdee, intake: finite(day.intake) ? day.intake : null, meals: slots, partial, partialUp: partial, spent: tdee ? tdee.v : null, deficit: finite(day.deficit) ? day.deficit : null, now};
+});
 const ICONS = {
   check: '<svg class="ico ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>',
   chevDown: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>',
@@ -1258,18 +1289,33 @@ const shift = (day, n) => {
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 };
-const clampDay = day => DAYS.filter(d => d <= day).at(-1) || DAYS[0];
-const toMinute = time => +time.slice(0, 2) * 60 + +time.slice(3, 5);
-const clock = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-const inDay = minute => ((minute % 1440) + 1440) % 1440;
+const clampDay = day => DAYS.filter(d => d <= day).at(-1) || DAYS[0] || null;
+const toMinute = time => +String(time || '00:00').slice(0, 2) * 60 + +String(time || '00:00').slice(3, 5);
+const clock = C.clock || (minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`);
+const inDay = C.inDay || (minute => ((minute % 1440) + 1440) % 1440);
 const limit = (value, min, max) => Math.max(min, Math.min(max, value));
 
-const {excludedSamples, totalSamples, events: compressionEvents, threshold: LOW_RECOVERY_RATE} = D.lowFilter;
+const {excludedSamples = 0, totalSamples = 0, events: compressionEvents = 0, threshold: LOW_RECOVERY_RATE = 3.0} = D.lowFilter || {};
 const excludedLabel = `排除 ${number(excludedSamples)} 个疑似压迫采样`;
 const lowDates = new Map(DAYS.map(day => [day.slice(5), day]));
-const fullLowTime = time => `${lowDates.get(time.slice(0, 5))} ${time.slice(6)}`;
-const lowEvents = D.lowEv.map(event => ({...event, from: fullLowTime(event.t0), to: fullLowTime(event.t1)}))
-  .sort((a, b) => a.from.localeCompare(b.from));
+const fullLowTime = (day, time) => {
+  const text = String(time ?? '').trim();
+  if (day) {
+    const clockPart = text.length > 5 && text.includes(' ') ? text.slice(text.indexOf(' ') + 1) : text;
+    return `${day} ${clockPart}`;
+  }
+  if (text.length >= 11 && text[2] === '-' && text[5] === ' ') {
+    const resolved = lowDates.get(text.slice(0, 5));
+    return resolved ? `${resolved} ${text.slice(6)}` : text;
+  }
+  return text;
+};
+const lowEvents = (D.lowEv || []).map(event => {
+  const from = fullLowTime(event.d, event.t0);
+  let to = fullLowTime(event.d, event.t1);
+  if (event.d && to < from) to = fullLowTime(shift(event.d, 1), event.t1);
+  return {...event, from, to};
+}).sort((a, b) => a.from.localeCompare(b.from));
 const lowEventsForDay = day => lowEvents.filter(({from, to}) => from.slice(0, 10) <= day && day <= to.slice(0, 10));
 
 function isCompressionLow(day, minute, value) {
@@ -1355,7 +1401,7 @@ const glucoseMetric = (label, value, key, extra = {}) => metric(label, f1(value)
 const sectionHead = (title, detail = '') => `<div class="section-head"><h2>${title}</h2>${detail ? `<span>${detail}</span>` : ''}</div>`;
 
 function statsOf(days, preset) {
-  const sampledDays = days.filter(day => day.pts.length);
+  const sampledDays = (days || []).filter(day => (day?.pts || []).length);
   const points = sampledDays.flatMap(day => pointsForStats(day.d, day.pts));
   if (!points.length) return null;
   const pts = points.map(([, value]) => value);
@@ -1370,10 +1416,10 @@ function statsOf(days, preset) {
   const mn = Math.min(...pts), mx = Math.max(...pts);
   const timeAt = value => clock(inDay(points[pts.indexOf(value)][0]));
   return {
-    mg, sd, cv: 100 * sd / mg,
+    mg, sd, cv: mg > 0 ? 100 * sd / mg : null,
     tir, tar, tbr, tar2, tbr2,
     mn, mx, mnAt: timeAt(mn), mxAt: timeAt(mx), swing: glucoseDiff(mx, mn),
-    ...preset,
+    ...(preset || {}),
     gmi: wornDays >= 14 && n >= 480 * wornDays * 0.7 ? 3.31 + 0.02392 * (mg * 18.016) : null,
     // 研究对照使用另一条上限。覆盖率按实际收到的采样计算。
     ...(scale === 'normal' ? {tir, tar} : {}),
@@ -1385,10 +1431,11 @@ function statsOf(days, preset) {
 }
 
 function updateStats() {
-  dayStats = Object.fromEntries(D.days.map(day => [day.d, statsOf([day], excludeCompression ? day : day.sRaw)]));
+  dayStats = Object.fromEntries(rawDays.map(day => [day.d, statsOf([day], excludeCompression ? day : day.sRaw)]));
   const preset = excludeCompression ? D.overall : D.overallRaw;
+  const rawTbr = D.lowStat?.tbrRaw;
   // 原始全期 TBR 只存到一位小数，显示值用原始计数恢复两位精度。
-  overallStats = statsOf(D.days, excludeCompression ? preset : {...preset, tbr: D.lowStat.tbrRaw});
+  overallStats = statsOf(rawDays, preset ? (excludeCompression ? preset : {...preset, ...(rawTbr != null ? {tbr: rawTbr} : {})}) : undefined);
 }
 
 const weekStart = day => shift(day, -((date(day).getUTCDay() + 6) % 7));
@@ -1400,16 +1447,19 @@ function weekKey(day) {
 }
 
 function periodStats(days) {
-  const key = mode === 'week' ? weekKey(days[0].d) : days[0].d.slice(0, 7);
-  const preset = (mode === 'week' ? D.weeks : D.months).find(period => period.k === key);
-  const st = statsOf(days, excludeCompression ? preset : preset.sRaw);
+  const list = (days || []).filter(Boolean);
+  if (!list.length) return null;
+  const key = mode === 'week' ? weekKey(list[0].d) : list[0].d.slice(0, 7);
+  const preset = (mode === 'week' ? (D.weeks || []) : (D.months || [])).find(period => period.k === key);
+  const st = statsOf(list, preset ? (excludeCompression ? preset : preset.sRaw) : undefined);
   // 原始周月汇总的 TBR 与全期一样只存到一位小数。
   if (!excludeCompression && st) st.tbr = 100 * st.lowCount / st.n;
   return st;
 }
 
 function rangeDays() {
-  if (mode === 'day') return [anchor];
+  if (!anchor) return [];
+  if (mode === 'day') return byDay[anchor] ? [anchor] : [];
   if (mode === 'week') {
     const monday = weekStart(anchor);
     const sunday = shift(monday, 6);
@@ -1492,7 +1542,8 @@ function dayPlot(day, width, range = zoomRange, height) {
   const left = compact ? 23 : 35, right = w - (compact ? 18 : 19), top = compact ? 35 : 42, bottom = h - 40;
   const x = minute => left + (minute - start) / (end - start) * (right - left);
   const allValues = series.flatMap(points => points.map(p => p[1]));
-  const floor = Math.min(3, Math.min(...allValues) - .2), ceiling = Math.max(12.5, Math.max(...allValues) + .2);
+  const floor = allValues.length ? Math.min(3, Math.min(...allValues) - .2) : 3;
+  const ceiling = allValues.length ? Math.max(12.5, Math.max(...allValues) + .2) : 12.5;
   const y = value => bottom - (value - floor) / (ceiling - floor) * (bottom - top);
   const visible = minute => minute >= start && minute <= end && minute < 1440;
   const dayMeals = mealsBy[day] || [];
@@ -1513,7 +1564,7 @@ function dayPlot(day, width, range = zoomRange, height) {
     }
     snapPoints.push({x: x(minute), minute, label, kind, value, details: detail ? [detail] : []});
   };
-  const {mxAt, mx, pts: daySamples} = byDay[day];
+  const {mxAt, mx, pts: daySamples = []} = byDay[day] || {};
   const peakMinute = mxAt == null ? null : toMinute(mxAt);
   if (peakMinute != null) addSnap(peakMinute, `当日最高值 · ${mxAt}`, 'dailyPeak', mx);
   let g = `<rect x="${left}" y="${y(HIGH)}" width="${right-left}" height="${y(LOW)-y(HIGH)}" fill="var(--chart-band)"/>`;
@@ -1544,7 +1595,7 @@ function dayPlot(day, width, range = zoomRange, height) {
   }
   for (const e of exercises) {
     const x0 = x(Math.max(start, e.from)), x1 = x(Math.min(end, e.to));
-    g += `<rect x="${x0}" y="${top}" width="${Math.max(1, x1-x0)}" height="${bottom-top}" fill="var(--move)" opacity=".11"><title>${escapeHTML(e.name)} ${e.t0}–${e.t1}</title></rect>`;
+    g += `<rect x="${x0}" y="${top}" width="${Math.max(1, x1-x0)}" height="${bottom-top}" fill="var(--move)" opacity=".11"><title>${escapeHTML(e.name)} ${escapeHTML(e.t0)}–${escapeHTML(e.t1)}</title></rect>`;
   }
   const path = linePath(pts, x, y, TRACE_GAP);
   for (const m of meals) {
@@ -1594,9 +1645,9 @@ function dayPlot(day, width, range = zoomRange, height) {
     const badgeWidth = mobileView.matches ? 18 : 20;
     const badgeHeight = mobileView.matches ? 14 : 15;
     const badgeFont = mobileView.matches ? 9 : 10;
-    g += `<g class="meal-start"><title>${m.slot} ${m.t} · ${f1(m.base)}</title>
+    g += `<g class="meal-start"><title>${escapeHTML(m.slot)} ${escapeHTML(m.t)} · ${f1(m.base)}</title>
       <rect x="${badgeX-badgeWidth/2}" y="${yy}" width="${badgeWidth}" height="${badgeHeight}" rx="3" fill="${color}"/>
-      <text x="${badgeX}" y="${yy+(mobileView.matches ? 10.3 : 11.2)}" text-anchor="middle" font-size="${badgeFont}" font-weight="750" fill="#132934">${m.slot[0]}</text></g>`;
+      <text x="${badgeX}" y="${yy+(mobileView.matches ? 10.3 : 11.2)}" text-anchor="middle" font-size="${badgeFont}" font-weight="750" fill="#132934">${escapeHTML(String(m.slot || '')[0] || '')}</text></g>`;
     if (m.base != null) {
       const baselineY = y(m.base);
       occupiedPoints.push({x: xx, y: baselineY, radius: 4.3});
@@ -1639,7 +1690,7 @@ function dayPlot(day, width, range = zoomRange, height) {
     }
     const labelX = limit(x((Math.max(start, e.from) + Math.min(end, e.to))/2), left+35, right-35);
     if (labelX-35 >= exerciseLabelEnd) {
-      g += `<text x="${labelX}" y="${bottom+13}" text-anchor="middle" class="event-label" fill="var(--move)">${e.t0}–${e.t1}</text>`;
+      g += `<text x="${labelX}" y="${bottom+13}" text-anchor="middle" class="event-label" fill="var(--move)">${escapeHTML(e.t0)}–${escapeHTML(e.t1)}</text>`;
       exerciseLabelEnd = labelX+35;
     }
   }
@@ -1662,12 +1713,12 @@ function dayPlot(day, width, range = zoomRange, height) {
     addSnap(minute, `局部${kind === 'localPeak' ? '峰值' : '谷值'} · ${clock(minute)}`, kind, value);
   }
   const guide = `<g class="chart-guide" style="display:none" pointer-events="none" aria-hidden="true">
-    <line y1="${top}" y2="${bottom}" stroke="#c1d3d6" stroke-dasharray="4 3"/>
+    <line y1="${top}" y2="${bottom}" stroke="var(--line-strong)" stroke-dasharray="4 3"/>
     <circle class="chart-snap-ring" r="9"/>
     <circle class="chart-guide-spot" r="3.5" stroke="var(--dark)" stroke-width="1.2"/>
     ${'<circle r="3.5" stroke="var(--dark)" stroke-width="1.2"/>'.repeat(2)}</g>`;
   const selection = `<rect class="chart-selection" y="${top}" height="${bottom-top}" visibility="hidden" pointer-events="none"/>`;
-  const svg = `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${day} ${clock(start)}–${clock(end)} 血糖曲线">${g}${selection}${guide}</svg>`;
+  const svg = `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHTML(day)} ${clock(start)}–${clock(end)} 血糖曲线">${g}${selection}${guide}</svg>`;
   return {svg, start, end, series, left, right, top, bottom, y, snapPoints};
 }
 
@@ -1703,10 +1754,10 @@ function spark(points, {start, end, ticks, splitAt, height = 66, top = 3, label,
 }
 
 const swatch = (text, color, shape = '') => `<span><i class="${shape}" style="--mark:${color}"></i>${text}</span>`;
-const ratio = (st, dark = false) => `<div class="ratio" aria-hidden="true"><i class="tir-tone ${tirTone(st.tir)}" style="--pct:${st.tir}"></i>${[
-  [st.tar, dark ? 'var(--chart-high)' : '#bb702d'],
+const ratio = (st, dark = false) => st ? `<div class="ratio" aria-hidden="true"><i class="tir-tone ${tirTone(st.tir)}" style="--pct:${st.tir}"></i>${[
+  [st.tar, dark ? 'var(--chart-high)' : 'var(--hi)'],
   [st.tbr, dark ? 'var(--chart-low)' : 'var(--lo)']
-].map(([pct, color]) => `<i style="--pct:${pct};--mark:${color}"></i>`).join('')}</div>`;
+].map(([pct, color]) => `<i style="--pct:${pct};--mark:${color}"></i>`).join('')}</div>` : '<div class="ratio" aria-hidden="true"></div>';
 
 function tirScale(st) {
   const [dailyTarget] = SCALES.dm.tirCuts;
@@ -1715,18 +1766,26 @@ function tirScale(st) {
 }
 
 function tirDistribution(st) {
+  const firstDay = D.meta?.first || DAYS[0] || '';
+  const lastDay = D.meta?.last || DAYS.at(-1) || '';
   return `<div class="tir-distribution">
     <div class="history-title"><span>${DAYS.length} 天血糖分布（点击日期可切换）</span><span class="key">
-    <span style="--key:#d8913a">&gt;${f1(HIGH)}</span><span style="--key:var(--lo)">&lt;${f1(LOW)}</span></span></div>
+    <span style="--key:var(--hi)">&gt;${f1(HIGH)}</span><span style="--key:var(--lo)">&lt;${f1(LOW)}</span></span></div>
     ${tirScale(st)}
-    <div class="history-days" style="--history-columns:${DAYS.length}">
+    <div class="history-days" style="--history-columns:${Math.max(1, DAYS.length)}">
       ${DAYS.map(day => {
-        const {tir, mn, mx, n} = dayStats[day];
+        const ds = dayStats[day];
+        if (!ds) {
+          const info = `${day} · 暂无血糖采样`;
+          return `<button type="button" class="history-day" data-jump-day="${escapeHTML(day)}" ${day === anchor ? 'aria-current="date"' : ''} title="${escapeHTML(info)}" aria-label="查看 ${escapeHTML(info)}">
+          <i style="--history-fill:var(--subtle)"></i><i style="--history-fill:var(--subtle)"></i></button>`;
+        }
+        const {tir, mn, mx, n} = ds;
         const info = `${day} · TIR ${f1(tir)}% · ${f1(mn)}–${f1(mx)} mmol/L · n=${number(n)}`;
-        return `<button type="button" class="history-day" data-jump-day="${day}" ${day === anchor ? 'aria-current="date"' : ''} title="${info}" aria-label="查看 ${info}">
+        return `<button type="button" class="history-day" data-jump-day="${escapeHTML(day)}" ${day === anchor ? 'aria-current="date"' : ''} title="${escapeHTML(info)}" aria-label="查看 ${escapeHTML(info)}">
         <i style="--history-fill:${mx > HIGH ? 'var(--hi)' : 'var(--excellent-bg)'}"></i><i style="--history-fill:${mn < LOW ? 'var(--lo)' : 'var(--excellent-bg)'}"></i></button>`;
       }).join('')}
-    </div><div class="history-dates"><span>${shortDate(D.meta.first)}</span><span>${shortDate(D.meta.last)}</span></div></div>`;
+    </div><div class="history-dates"><span>${escapeHTML(firstDay ? shortDate(firstDay) : '—')}</span><span>${escapeHTML(lastDay ? shortDate(lastDay) : '—')}</span></div></div>`;
 }
 
 function goal(key, value, tone = toneOf(key, value)) {
@@ -1768,6 +1827,9 @@ function integrity(st) {
 
 function summary(st, prev, windowStats) {
   const isDay = mode === 'day';
+  if (!st) {
+    return `<aside class="summary ${isDay ? 'day-summary' : ''}" aria-label="血糖指标"><div class="empty">${isDay ? '当日暂无连续血糖采样' : '该周期暂无连续血糖采样'}</div></aside>`;
+  }
   const normal = scale === 'normal';
   const unit = 'mmol/L';
   const windowDetail = zoomRange ? `框选 ${number(windowStats?.n ?? 0)} 个采样` : '';
@@ -1831,7 +1893,7 @@ function summary(st, prev, windowStats) {
 }
 
 function tirNumber(st) {
-  const value = st.tir;
+  const value = st?.tir ?? null;
   return `<strong class="tir tir-tone ${tirTone(value)} ${excellentClass('tir', value)}">${f1(value)}${value == null ? '' : '<small>%</small>'}</strong>`;
 }
 
@@ -1846,16 +1908,16 @@ function dayChart(points) {
       ${swatch(`高于 ${f1(HIGH2)}`, 'var(--chart-low)', 'dot')}${swatch(`&gt; ${f1(HIGH)} 且 ≤ ${f1(HIGH2)}`, 'var(--chart-high)', 'dot')}
       <span>mmol/L</span>`;
   const legend = mobileView.matches
-    ? `<figcaption class="day-legend-mobile"><div class="legend legend-primary">${current}${swatch('前一日', '#9daab4')}${swatch('前二日', '#637683')}</div>
+    ? `<figcaption class="day-legend-mobile"><div class="legend legend-primary">${current}${swatch('前一日', 'var(--before, #9daab4)')}${swatch('前二日', 'var(--muted)')}</div>
       <details><summary>图例${ICONS.chevDown}</summary><div class="legend legend-extra">${extra}</div></details></figcaption>`
-    : `<figcaption class="legend">${current}${swatch('前一日 / 前二日', '#92a3ae')}${extra}</figcaption>`;
+    : `<figcaption class="legend">${current}${swatch('前一日 / 前二日', 'var(--before, #92a3ae)')}${extra}</figcaption>`;
   return `<figure class="figure day-figure">
     <div class="figure-head"><h2 id="day-chart-title" tabindex="-1">${zoomRange ? '血糖曲线' : '24 小时曲线'}</h2><div class="figure-controls">
       <span class="figure-side">${rangeLabel()}范围外 <b class="${high ? 'excursions' : low ? 'low-only' : ''}">${low+high}</b>${tip('bad')}${low ? ` <span class="low-only">低于 ${f1(LOW)} 的采样 ${low}</span>` : ''}</span>
       ${zoomRange ? '<button type="button" class="reset-zoom">复位</button>' : ''}
     </div>${mobileView.matches ? '<button type="button" class="chart-action" id="open-zoom" aria-haspopup="dialog">放大</button>' : ''}</div>
-    <p class="chart-hint">${zoomRange ? zoomRange.map(clock).join('–') : '在曲线上横向拖动，框选时段'}</p>
-    <div id="day-plot"></div>
+    <p class="chart-hint">${zoomRange ? zoomRange.map(clock).join('–') : '在曲线上横向拖动框选时段，或聚焦后使用左右方向键查看读数'}</p>
+    <div id="day-plot" tabindex="0" aria-label="24 小时血糖曲线，可使用左右方向键浏览各时刻读数"></div>
     ${legend}
   </figure>`;
 }
@@ -1873,7 +1935,9 @@ function glanceValue(value, previous, peak = false) {
 }
 
 function glucoseGlance(day, previousDay) {
-  const {dawn, meals} = glanceByDay[day];
+  const entry = glanceByDay[day];
+  if (!entry) return '';
+  const {dawn, meals = {}} = entry;
   const previous = glanceByDay[previousDay];
   const dawnDelta = dawn == null || previous?.dawn == null ? '' : `较前一日 ${signed(glucoseDiff(dawn, previous.dawn))} mmol/L`;
   const groups = glanceGroups.map(([label]) => {
@@ -1881,17 +1945,18 @@ function glucoseGlance(day, previousDay) {
     const snack = label === '加餐';
     if (snack && !meal) return '';
     const values = glanceTimes.map(([key]) => meal?.[key] ?? null);
-    const peak = Math.max(...values.filter(value => value != null));
-    const peakIndex = values.indexOf(peak);
+    const knownVals = values.filter(value => value != null);
+    const peak = knownVals.length ? Math.max(...knownVals) : null;
+    const peakIndex = peak == null ? -1 : values.indexOf(peak);
     // 升幅用该餐整段窗口的真实峰值（与餐次行一致），而不是只看 5 个时点
-    const rise = meal?.pre == null ? null
+    const rise = meal?.pre == null || (meal?.peak == null && peak == null) ? null
       : glucoseDiff(meal?.peak ?? peak, meal.pre);
     const cells = glanceTimes.map(([key, time], index) => `<div class="glance-cell"><dt>${time}</dt>
-      <dd>${glanceValue(values[index], previous?.meals[label]?.[key], index === peakIndex)}</dd></div>`).join('');
+      <dd>${glanceValue(values[index], previous?.meals?.[label]?.[key], index === peakIndex)}</dd></div>`).join('');
     return `<article class="glance-group${snack ? ' is-snack' : ''}">
-      <div class="glance-head"><h3><span class="glance-tag">${label}</span>${meal ? `<time datetime="${day}T${meal.t}">${meal.t}</time>` : ''}</h3>
+      <div class="glance-head"><h3><span class="glance-tag">${escapeHTML(label)}</span>${meal ? `<time datetime="${escapeHTML(day)}T${escapeHTML(meal.t)}">${escapeHTML(meal.t)}</time>` : ''}</h3>
         <span class="glance-rise">升幅 <b class="${rise == null ? 'missing' : riseTier(rise)}" title="${rise == null ? '暂无数据' : `${RISE_TIER_LABEL[riseTier(rise)] ?? ''}`}">${rise == null ? '—' : `+${f1(rise)}`}</b></span></div>
-      ${meal?.mx == null ? '' : `<div class="glance-submeta"><span class="glance-extremes" title="本餐窗口内的最高与最低血糖"><span>最高 <b class="${bgTone(meal.mx, 'max')}" title="${f1(meal.mx)} mmol/L · ${meal.mxAt ?? ''} · ${BG_TONE_LABEL[bgTone(meal.mx, 'max')] ?? ''}">${f1(meal.mx)}</b><small>（${meal.mxAt ?? '—'}）</small></span><span>最低 <b class="${bgTone(meal.mn, 'min')}" title="${f1(meal.mn)} mmol/L · ${meal.mnAt ?? ''} · ${BG_TONE_LABEL[bgTone(meal.mn, 'min')] ?? ''}">${f1(meal.mn)}</b>${meal.mn == null ? '' : `<small>（${meal.mnAt ?? '—'}）</small>`}</span></span></div>`}
+      ${meal?.mx == null ? '' : `<div class="glance-submeta"><span class="glance-extremes" title="本餐窗口内的最高与最低血糖"><span>最高 <b class="${bgTone(meal.mx, 'max')}" title="${f1(meal.mx)} mmol/L · ${escapeHTML(meal.mxAt ?? '')} · ${BG_TONE_LABEL[bgTone(meal.mx, 'max')] ?? ''}">${f1(meal.mx)}</b><small>（${escapeHTML(meal.mxAt ?? '—')}）</small></span><span>最低 <b class="${bgTone(meal.mn, 'min')}" title="${f1(meal.mn)} mmol/L · ${escapeHTML(meal.mnAt ?? '')} · ${BG_TONE_LABEL[bgTone(meal.mn, 'min')] ?? ''}">${f1(meal.mn)}</b>${meal.mn == null ? '' : `<small>（${escapeHTML(meal.mnAt ?? '—')}）</small>`}</span></span></div>`}
       <dl class="glance-readings">${cells}</dl></article>`;
   }).join('');
   return `<section class="section glance" aria-label="血糖一览">${sectionHead('血糖一览', `${formatDate(day)} 周${dow(day)} · mmol/L`)}
@@ -1915,19 +1980,28 @@ function energyWorkout(day, exercises) {
   return {kcal, minutes, count: exercises.length, source};
 }
 
-function energyHero(day, workout) {
-  const balance = day.deficit;
+function energyHero(day, workout, view = balanceView(day)) {
+  const balance = view.deficit;
+  const intakeLabel = view.live
+    ? (view.partial ? '已知部分已记录摄入' : '已记录摄入')
+    : recordedLabel(day, 'intake', day.complete ? '全天摄入' : '已记录摄入');
+  const totalValue = view.tdee ? view.tdee.v : null;
+  const totalPrefix = view.tdee?.approx ? '≈ ' : '';
+  const balanceTitle = view.live ? `${energyBalanceLabel(balance)}（实时）` : energyBalanceLabel(balance);
   const measures = [
-    {label: recordedLabel(day, 'intake', day.complete ? '全天摄入' : '已记录摄入'), key: 'intake', value: day.intake, digits: 1},
-    {label: '运动消耗', key: 'activity', value: workout.kcal, digits: 0},
-    {label: '全天总消耗', key: 'total', value: day.tdee, digits: 0},
-    {label: energyBalanceLabel(balance), key: 'balance', value: balance == null ? null : Math.abs(balance), digits: 0}
+    {label: intakeLabel, key: 'intake', value: view.intake, digits: 1, prefix: ''},
+    {label: '运动消耗', key: 'activity', value: workout.kcal, digits: 0, prefix: ''},
+    {label: '全天总消耗', key: 'total', value: totalValue, digits: 0, prefix: totalPrefix},
+    {label: balanceTitle, key: 'balance', value: balance == null ? null : Math.abs(balance), digits: 0, prefix: ''}
   ];
   const toneAttribute = key => key === 'balance' ? ` data-tone="${energyBalanceTone(balance)}"` : '';
-  const metrics = measures.map(({label, key, value, digits}) => {
-    const formatted = value == null ? '' : value.toFixed(digits);
+  const metrics = measures.map(({label, key, value, digits, prefix}) => {
+    const formatted = value == null ? '' : `${prefix}${value.toFixed(digits)}`;
+    const emptyText = key === 'balance'
+      ? (view.live && view.partial ? '部分餐次缺热量，暂不计算' : '条件不足，暂不计算')
+      : '未记录';
     return `<div class="energy-metric energy-${key}"${toneAttribute(key)}><dt>${label}</dt><dd>${value == null
-      ? `<span class="energy-unrecorded">${key === 'balance' ? '条件不足，暂不计算' : '未记录'}</span>`
+      ? `<span class="energy-unrecorded">${emptyText}</span>`
       : `<strong>${formatted}</strong><small>kcal</small>`}</dd></div>`;
   }).join('');
   const segments = measures.filter(({value}) => value > 0).map(({key, value}) =>
@@ -1936,22 +2010,28 @@ function energyHero(day, workout) {
     <div class="energy-strip" aria-hidden="true">${segments}</div></div>`;
 }
 
-function energyBurn(day, {kcal, minutes, count, source}) {
+function energyBurn(day, {kcal, minutes, count, source}, view = balanceView(day)) {
+  const totalText = view.tdee ? `${view.tdee.approx ? '≈ ' : ''}${f1(view.tdee.v)}` : '—';
+  const liveNote = view.live
+    ? `实时 · 截至 ${clock(view.now.m)}，按全天总消耗 × 已过时间 ÷ 24 折算${view.spent != null ? `（已消耗约 ${Math.round(view.spent)} kcal）` : ''}。`
+    : `${day.complete ? '当天饮食已确认记录完整' : '按当天已记录餐次口径'}。`;
   return `<div class="energy-burn"><h3>消耗与记录状态</h3>
     <div class="energy-formula">
       <span><small>基础代谢</small><strong>${f1(day.bmr)}</strong></span>
-      <span><small>全天总消耗</small><strong>${f1(day.tdee)}</strong> <span class="energy-factor">kcal</span></span>
+      <span><small>全天总消耗</small><strong>${totalText}</strong> <span class="energy-factor">kcal</span></span>
     </div>
-    <p class="energy-weight">${day.complete ? '当天饮食已确认记录完整' : '当天饮食尚未确认完整'}。全天总消耗采用飞书记录，运动热量不重复叠加。基础代谢为个人档案参考值。</p>
+    <p class="energy-weight">${liveNote}全天总消耗优先采用飞书记录（缺失按基础代谢 × 活动系数估算），运动热量不重复叠加。基础代谢为个人档案参考值。</p>
     <p class="energy-exercise">运动消耗${kcal == null ? ' · 未记录热量' : `（${source}） <strong>${kcal} kcal</strong>`}
       ${count ? ` · ${count} 次 · ${minutes} 分钟` : ''}</p></div>`;
 }
 
 function dayEnergy(day, exercises) {
   const workout = energyWorkout(day, exercises);
+  const view = balanceView(day);
+  const liveTag = view.live ? ` · 实时 · 截至 ${clock(view.now.m)}` : '';
   const costText = day.cost != null ? ` · ${recordedLabel(day, 'cost', '食物成本')} ${f2(day.cost)} 元` : ' · 成本未记录';
-  return `<section class="section energy-section">${sectionHead('能量与花费', `${formatDate(day.d)}${costText}`)}
-    <div class="energy-panel">${energyHero(day, workout)}${energyBurn(day, workout)}</div></section>`;
+  return `<section class="section energy-section" data-dm-energy>${sectionHead('能量与花费', `${formatDate(day.d)}${liveTag}${costText}`)}
+    <div class="energy-panel">${energyHero(day, workout, view)}${energyBurn(day, workout, view)}</div></section>`;
 }
 
 function mealRise(meal) {
@@ -1996,7 +2076,7 @@ function mealTimingMetrics(m, tipAfterValue = false) {
 function mealCard(m) {
   const peakTime = m.peakAt == null ? '' : `<small>（${mealTime(m.peakAt)}）</small>`;
   return `<article class="meal">
-    <div class="meal-head"><div class="meal-title"><h3>${m.slot} <time datetime="${m.d}T${m.t}">${m.t}</time></h3>
+    <div class="meal-head"><div class="meal-title"><h3>${escapeHTML(m.slot)} <time datetime="${escapeHTML(m.d)}T${escapeHTML(m.t)}">${escapeHTML(m.t)}</time></h3>
       <span class="meal-shape">${mealShape(m)}${tip('shape')}</span></div>
       ${mealAmplitude(m)}</div>
     ${mealCurve(m)}
@@ -2008,14 +2088,14 @@ function mealCard(m) {
   </article>`;
 }
 
-const dietFoodName = name => name.replace(/^十色糙米（杂粮饭.*$/, '杂粮饭（熟）');
+const dietFoodName = name => String(name ?? '').replace(/^十色糙米（杂粮饭.*$/, '杂粮饭（熟）');
 const dietGlyLog = new Map(Object.entries(D.glyLog ?? {}));
 const dietGly = new Map(Object.entries(D.gly ?? {}));
 const mainFoodCondition = '混合餐-按主食物归属';
 const dietConditions = new Map([[mainFoodCondition, '按主食物'], ['混合餐-按碳水份额归属', '按碳水份额']]);
 const minimumSamples = 5;
 
-const dietQuantity = (value, unit) => value == null ? '—' : `${f1(value)} ${unit}`;
+const dietQuantity = (value, unit) => value == null ? '—' : `${f1(value)} ${escapeHTML(unit)}`;
 const dietEnergy = value => value == null ? '—' : `${f1(value)} <small>kcal</small>`;
 const dietChevron = `<span class="diet-chevron" aria-hidden="true">${ICONS.chevRight}</span>`;
 
@@ -2028,9 +2108,9 @@ function dietMacroShare(entry) {
   return `<div class="macro-bar-wrap"><div class="macro-bar" aria-hidden="true">
     <i class="m-carb" style="flex:${c}"></i><i class="m-prot" style="flex:${p}"></i><i class="m-fat" style="flex:${f}"></i>
   </div><div class="macro-bar-legend">
-    <span><i style="background:#1f4454"></i>碳水 ${pct(c)}%</span>
-    <span><i style="background:#4a7c8c"></i>蛋白 ${pct(p)}%</span>
-    <span><i style="background:#9db4be"></i>脂肪 ${pct(f)}%</span>
+    <span><i class="m-carb"></i>碳水 ${pct(c)}%</span>
+    <span><i class="m-prot"></i>蛋白 ${pct(p)}%</span>
+    <span><i class="m-fat"></i>脂肪 ${pct(f)}%</span>
   </div></div>`;
 }
 
@@ -2134,7 +2214,7 @@ function dietCard(day, entry, meal, index) {
 }
 
 // 内嵌数据可直接提供餐次数组，也可将其放在汇总对象的 slots 字段中。
-const mealSlotsFor = ({mealSlots}) => Array.isArray(mealSlots) ? mealSlots : mealSlots.slots;
+const mealSlotsFor = day => Array.isArray(day?.mealSlots) ? day.mealSlots : (day?.mealSlots?.slots || []);
 
 function mealSnapDetail(meal) {
   const entry = mealSlotsFor(byDay[meal.d]).find(slot => slot.time === meal.t && slot.slot === meal.slot);
@@ -2203,15 +2283,15 @@ function weightTrend({pts, goal, n}) {
 }
 
 function weightPanel() {
-  const weight = D.wt;
-  const {start, goal, now, n} = weight;
+  const weight = D.wt || {start: null, goal: null, now: null, lost: null, pct: null, pts: [], n: 0};
+  const {start, goal, now, n = 0} = weight;
   return `<section class="section archive-panel weight-panel" aria-label="体重">${sectionHead('体重', `全期 · n=${n}`)}
     <div class="weight-endpoints"><span>起始 <strong>${weightKg(start)}</strong></span><span>目标 <strong>${weightKg(goal)}</strong></span></div>
     ${weightProgress(weight) == null ? '' : `<div class="weight-track" style="--weight-progress:${weightProgress(weight) * 100}%" aria-hidden="true"><i class="weight-dot"></i></div>`}
     <div class="weight-values"><span class="weight-now">现在 <strong>${f1(now)}</strong> kg</span>
       <div class="weight-change"><strong>${weightChange(weight)}</strong><span class="muted">${weightGoalGap(weight)}</span></div></div>
     ${weightTrend(weight)}
-    <p class="archive-note">${weightSamples(weight, D.cov.total)}</p></section>`;
+    <p class="archive-note">${weightSamples(weight, D.cov?.total ?? DAYS.length)}</p></section>`;
 }
 
 function findingChart(title, rows, maxAmp) {
@@ -2245,7 +2325,9 @@ function glyArchiveDrawer() {
 }
 
 function findingsPanel() {
-  const {mealAmp, hourAmp, ex: {n, drop, r30}} = D.find;
+  const find = D.find || {};
+  const mealAmp = find.mealAmp || [], hourAmp = find.hourAmp || [];
+  const {n = 0, drop = null, r30 = null} = find.ex || {};
   const maxAmp = Math.max(0, ...mealAmp.map(row => row.amp), ...hourAmp.map(row => row.amp)) || 1;
   const exercise = n < minimumSamples ? '样本不足' :
     `回落中位 ${f2(drop)} mmol/L · <span>结束 30 分钟后变化中位 ${r30 > 0 ? '+' : ''}${f2(r30)} mmol/L</span>`;
@@ -2257,9 +2339,10 @@ function findingsPanel() {
 }
 
 function coveragePanel() {
-  const cov = D.cov;
+  const cov = D.cov || {total: 0, bg: 0, meal: 0, w: 0, ex: 0, days: []};
+  const covDays = cov.days || [];
   const rows = [['bg', '血糖'], ['meal', '饮食'], ['w', '体重'], ['ex', '运动']].map(([key, label]) => {
-    const cells = cov.days.map((day, i) => {
+    const cells = covDays.map((day, i) => {
       const recorded = day[key];
       const status = key === 'meal' ? `${label} ${recorded} 顿` : `${label} ${recorded ? '有记录' : '未记录'}`;
       const text = escapeHTML(`${day.d} · ${status}`);
@@ -2267,18 +2350,18 @@ function coveragePanel() {
         tabindex="${i === 0 ? 0 : -1}" data-tip="${text}" aria-label="${text}"></button>`;
     }).join('');
     return `<div class="coverage-row"><span>${label}</span><div class="coverage-cells" role="group" aria-label="${label}逐日记录">${cells}</div>
-      <strong class="coverage-count">${cov[key]}/${cov.total}</strong></div>`;
+      <strong class="coverage-count">${cov[key] ?? 0}/${cov.total ?? 0}</strong></div>`;
   }).join('');
-  return `<section class="section archive-panel coverage-panel" aria-label="数据覆盖">${sectionHead('数据覆盖', `${cov.total} 天`)}
-    <div class="archive-scroll"><div class="coverage-matrix" style="--days:${cov.days.length}">${rows}</div></div>
-    <p class="archive-note">缺口：饮食 ${cov.total - cov.meal} 天、体重 ${cov.total - cov.w} 天未记录</p></section>`;
+  return `<section class="section archive-panel coverage-panel" aria-label="数据覆盖">${sectionHead('数据覆盖', `${cov.total ?? 0} 天`)}
+    <div class="archive-scroll"><div class="coverage-matrix" style="--days:${Math.max(1, covDays.length)}">${rows}</div></div>
+    <p class="archive-note">缺口：饮食 ${(cov.total ?? 0) - (cov.meal ?? 0)} 天、体重 ${(cov.total ?? 0) - (cov.w ?? 0)} 天未记录</p></section>`;
 }
 
 function exerciseCard(e) {
   const ticks = [[0,'开始','end'],[e.mins,'结束','start'],[e.mins+60,'+60 分']];
   const drop = e.drop == null ? '—' : (e.drop > 0 ? '−' : '+') + f1(Math.abs(e.drop));
   return `<article class="exercise">
-    <div class="exercise-head"><h3>${escapeHTML(e.name)} <time>${e.t0}–${e.t1}</time></h3>
+    <div class="exercise-head"><h3>${escapeHTML(e.name)} <time>${escapeHTML(e.t0)}–${escapeHTML(e.t1)}</time></h3>
       <div class="meta">${e.mins} 分 · ${e.kcal == null ? '—' : e.kcal + ' kcal'}</div></div>
     <dl class="exercise-metrics">${glucoseMetric('运动前', e.pre, 'exPre')}${glucoseMetric('结束', e.end, 'exEnd')}
       ${metric('变化', drop, 'exd', {tone: e.drop > 0 ? 'delta down' : ''})}
@@ -2288,6 +2371,7 @@ function exerciseCard(e) {
 }
 
 function nightCard(st, reading) {
+  if (!st?.pts?.length || !reading) return '';
   const points = st.pts.map(([minute, value]) => [inDay(minute), value])
     .filter(p => p[0] >= 1290 || p[0] <= 390)
     .map(([minute, value]) => [minute <= 390 ? minute + 1440 : minute, value]).sort((a,b) => a[0] - b[0]);
@@ -2305,35 +2389,36 @@ function nightCard(st, reading) {
 
 function dayConclusionState(day, st) {
   const [stableCut, highCut] = SCALES[scale].conclusionCuts;
-  const hasGlucose = day.pts.length > 0;
-  const lows = day.pts.filter(([, value]) => value < LOW);
-  const events = lowEventsForDay(day.d);
+  const pts = day?.pts || [];
+  const hasGlucose = pts.length > 0 && Boolean(st);
+  const lows = pts.filter(([, value]) => value < LOW);
+  const events = day ? lowEventsForDay(day.d) : [];
   const compressionCount = events.filter(({art}) => art === 1).length;
   const allCompression = compressionCount > 0 && compressionCount === events.length && lows.length > 0 &&
     lows.every(([minute, value]) => isCompressionLow(day.d, inDay(minute), value));
   const tone = !hasGlucose ? 'missing' : allCompression ? 'warn' : st.mx > HIGH2 || st.tir < highCut ? 'bad' :
     st.mx > HIGH || st.tir < stableCut ? 'warn' : 'good';
   let label = !hasGlucose ? '血糖暂无数据' : st.tar ? '有采样高于上限' : `采样均在${rangeLabel()}范围内`;
-  if (lows.length) {
+  if (hasGlucose && lows.length) {
     label = allCompression ? `有采样低于下限 ${number(lows.length)} 个 · 均伴随快速回升` :
       `有采样低于下限 · 其中 ${number(compressionCount)} 次伴随快速回升`;
   }
   // 按曲线使用的时间间隔区分连续超限和中断后的新一处超限。
-  const excursions = pointsForStats(day.d, day.pts).filter(([minute, value], i, points) => {
+  const excursions = hasGlucose ? pointsForStats(day.d, pts).filter(([minute, value], i, points) => {
     const before = points[i - 1];
     return value > HIGH && (!before || before[1] <= HIGH || minute - before[0] > TRACE_GAP);
-  }).length;
+  }).length : 0;
   return {hasGlucose, label, tone, highSummary: `高于 ${f1(HIGH)} 的时段 ${excursions} 处`};
 }
 
 function dayConclusion(day, st) {
   const {hasGlucose, label, tone, highSummary} = dayConclusionState(day, st);
-  const tir = hasGlucose ? st : {...st, tir: null};
+  const tir = hasGlucose ? st : {tir: null};
   return `<section class="day-conclusion" aria-label="今日结论">
     <div class="conclusion-head">
       <div class="conclusion-lead">
         <strong class="conclusion-state ${tone}${tone === 'good' ? ' excellent' : ''}">${label}</strong>
-        <div class="conclusion-context">峰值 ${f1(st.mx)}${hasGlucose ? ` · ${highSummary}` : ''}</div>
+        <div class="conclusion-context">峰值 ${f1(st?.mx)}${hasGlucose ? ` · ${highSummary}` : ''}</div>
       </div>
       <div class="conclusion-kpi">
         <div class="day-tir"><span class="muted">TIR</span>${tirNumber(tir)}</div>
@@ -2345,6 +2430,9 @@ function dayConclusion(day, st) {
 }
 
 function renderDay() {
+  if (!anchor || !byDay[anchor]) {
+    return '<div class="empty">暂无健康记录数据，请先同步飞书并重新构建看板。</div>';
+  }
   const day = byDay[anchor], st = dayStats[anchor], prior = previousDays(anchor)[0];
   const [points] = dayWindow(anchor).series;
   const windowStats = zoomRange ? statsOf([{d: anchor, pts: points}]) : st;
@@ -2368,9 +2456,14 @@ function renderDay() {
 function periodChart(days) {
   const rows = days.map(day => {
     const st = dayStats[day];
+    if (!st) {
+      return `<button type="button" class="period-line" data-jump-day="${escapeHTML(day)}" title="点击查看 ${escapeHTML(day)} 详情 · 暂无血糖采样">
+        <time datetime="${escapeHTML(day)}">${shortDate(day)}<span>周${dow(day)}</span></time>
+        ${ratio(null, true)}<b class="muted">—</b></button>`;
+    }
     const status = SCALES[scale].tirLabels[tirTone(st.tir)];
-    return `<button type="button" class="period-line" data-jump-day="${day}" title="点击查看 ${day} 详情 · TIR ${f1(st.tir)}% · ${status} · TAR ${f1(st.tar)}% · TBR ${f2(st.tbr)}% · n=${number(st.n)}">
-      <time datetime="${day}">${shortDate(day)}<span>周${dow(day)}</span></time>
+    return `<button type="button" class="period-line" data-jump-day="${escapeHTML(day)}" title="点击查看 ${escapeHTML(day)} 详情 · TIR ${f1(st.tir)}% · ${status} · TAR ${f1(st.tar)}% · TBR ${f2(st.tbr)}% · n=${number(st.n)}">
+      <time datetime="${escapeHTML(day)}">${shortDate(day)}<span>周${dow(day)}</span></time>
       ${ratio(st, true)}<b>${f1(st.tir)}%</b></button>`;
   }).join('');
   const [good, warn, bad] = tirBands(SCALES[scale]);
@@ -2382,29 +2475,35 @@ function periodChart(days) {
 }
 
 function lowEventPanel() {
-  const {below, below30, tbrRaw} = D.lowStat;
+  const {below = 0, below30 = 0, tbrRaw = null} = D.lowStat || {};
   const tbrCard = (rate, label, count, n, primary) => `<div${primary ? ' class="low-tbr-primary"' : ''}><dt>TBR &lt; ${f1(LOW)}</dt>
     <dd class="low-tbr-value">${f2(rate)} <small>%</small></dd>
     <dd class="low-tbr-samples">${label}<br>${number(count)} / ${number(n)} 个采样</dd></div>`;
-  const cleanCard = tbrCard(D.overall.tbr, excludedLabel, below - excludedSamples, D.overall.n, excludeCompression);
+  const cleanCard = tbrCard(D.overall?.tbr ?? null, excludedLabel, Math.max(0, below - excludedSamples), D.overall?.n ?? 0, excludeCompression);
   const rawCard = tbrCard(tbrRaw, '含全部采样', below, totalSamples, !excludeCompression);
   const st = overallStats;
   const rateTip = `本页疑似压迫筛查阈值为 ${LOW_RECOVERY_RATE} mmol/L/h`;
   const flag = `<button type="button" class="low-rate-flag" data-tip="${rateTip}" aria-label="${rateTip}">${ICONS.flag}</button>`;
-  const rows = lowEvents.map(({t0, t1, nad, n, dur, rise, rr, art}) => `<tr>
-    <td>${t0} — ${t0.slice(0, 5) === t1.slice(0, 5) ? t1.slice(6) : t1}</td>
-    <td data-field="最低">${f1(nad)} mmol/L</td><td data-field="持续">${number(dur)} 分</td>
+  const rows = lowEvents.map(({d, t0, t1, nad, n, dur, rise, rr, art}) => {
+    const startText = String(t0 ?? ''), endText = String(t1 ?? '');
+    const rangeText = d
+      ? `${shortDate(d)} ${startText}${endText && endText !== startText ? ` — ${endText}` : ''}`
+      : `${startText}${endText ? ` — ${startText.length > 5 && startText.slice(0, 5) === endText.slice(0, 5) ? endText.slice(6) : endText}` : ''}`;
+    return `<tr>
+    <td>${escapeHTML(rangeText)}</td>
+    <td data-field="最低">${f1(nad)} mmol/L</td><td data-field="持续">${number(dur ?? 0)} 分</td>
     <td data-field="回升">${f1(rise)} mmol/L · ${f1(rr)} /h${rr >= LOW_RECOVERY_RATE ? flag : ''}</td>
-    <td data-field="采样">${number(n)} 个${n === 1 ? ' · 单点' : ''}</td>
-    <td><span class="low-event-badge${art === 0 ? ' attention' : ''}">${art === 1 ? '疑似压迫' : '需留意'}</span></td></tr>`).join('');
+    <td data-field="采样">${number(n ?? 0)} 个${n === 1 ? ' · 单点' : ''}</td>
+    <td><span class="low-event-badge${art === 0 ? ' attention' : ''}">${art === 1 ? '疑似压迫' : '需留意'}</span></td></tr>`;
+  }).join('');
   return `<section class="section archive-panel low-events" aria-labelledby="low-events-title">
     <div class="section-head"><h2 id="low-events-title">低血糖事件</h2><span>n=${number(lowEvents.length)}</span></div>
     <p class="low-event-summary">全期低于 ${f1(LOW)} 的原始采样 ${number(below)} / ${number(totalSamples)} 个 · 其中 ${number(excludedSamples)} 个来自 ${number(compressionEvents)} 次疑似压迫事件</p>
     <dl class="low-tbrs">${excludeCompression ? cleanCard + rawCard : rawCard + cleanCard}</dl>
-    <p class="overall-stats" aria-label="全期统计"><span>全期统计 · n=${number(st.n)}</span>
+    ${st ? `<p class="overall-stats" aria-label="全期统计"><span>全期统计 · n=${number(st.n)}</span>
       <span>全期最低值 <strong>${f1(st.mn)} mmol/L</strong></span>
       <span>TIR <strong>${f1(st.tir)}%</strong></span><span>平均血糖 <strong>${f2(st.mg)} mmol/L</strong></span>
-      <span>标准差 <strong>${f2(st.sd)} mmol/L</strong></span><span>CV <strong>${f1(st.cv)}%</strong></span></p>
+      <span>标准差 <strong>${f2(st.sd)} mmol/L</strong></span><span>CV <strong>${f1(st.cv)}%</strong></span></p>` : ''}
     <p class="low-event-details"><span>原始采样低于 ${f1(LOW2)} 的有 <strong>${number(below30)} / ${number(totalSamples)} 个</strong></span></p>
     ${rows ? `<div class="low-event-table-wrap" role="region" aria-label="低血糖事件明细" tabindex="0"><table class="low-event-table">
       <thead><tr>${['时间', '最低值', '持续', '回升幅度 · 速度', '采样数', '标记'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
@@ -2417,18 +2516,20 @@ function lowEventPanel() {
 const AGP_LEFT = 37, AGP_RIGHT = 23;
 const agpLevels = {stable: '< 1.0', mid: '1.0–1.5', wide: '> 1.5'};
 const agpHour = hour => `${String(hour).padStart(2, '0')} 时`;
+const emptyAgpWindow = {agp: [], agpHours: [], days: 0, agpSummary: {fromDay: '', toDay: '', days: 0, wideHours: []}};
 const agpWindows = {
-  agp7: D.agp7,
-  agp14: D.agp14,
+  agp7: D.agp7 || emptyAgpWindow,
+  agp14: D.agp14 || emptyAgpWindow,
   agpAll: {
-    ...D.agpAll,
+    ...(D.agpAll || emptyAgpWindow),
     // 全期汇总沿用旧结构，覆盖范围取自看板元数据。
-    agpSummary: {fromDay: D.meta.first, toDay: D.meta.last, days: DAYS.length, ...D.agpAll.agpSummary}
+    agpSummary: {fromDay: D.meta?.first || '', toDay: D.meta?.last || '', days: DAYS.length, ...(D.agpAll?.agpSummary || {wideHours: []})}
   }
 };
 let agpWindow = 'agpAll';
 
 function agpQuantiles(values) {
+  if (!values.length) return {p5: null, p25: null, p50: null, p75: null, p95: null, iqr: null, level: 'stable'};
   values.sort((a, b) => a - b);
   const quantile = fraction => {
     const index = (values.length - 1) * fraction;
@@ -2440,31 +2541,38 @@ function agpQuantiles(values) {
   return {p5, p25, p50, p75, p95, iqr, level: iqr < 1 ? 'stable' : iqr <= 1.5 ? 'mid' : 'wide'};
 }
 
-function agpStatistics({agp, agpHours, agpSummary}, exclude) {
-  const days = D.days.filter(day => agpSummary.fromDay <= day.d && day.d <= agpSummary.toDay);
-  const quarters = Array.from({length: agp.length}, () => []);
+function agpStatistics(win, exclude) {
+  const {agp = [], agpHours = [], agpSummary = {fromDay: '', toDay: '', days: 0, wideHours: []}} = win || emptyAgpWindow;
+  if (!agp.length || !agpHours.length) {
+    return {days: [], intervals: [], hours: [], summary: {...agpSummary, wideHours: agpSummary.wideHours || []}};
+  }
+  const days = rawDays.filter(day => (day.pts?.length || 0) > 0 && agpSummary.fromDay <= day.d && day.d <= agpSummary.toDay);
+  const quarters = Array.from({length: 96}, () => []);
   for (const day of days) {
     for (const [minute, value] of pointsForStats(day.d, day.pts, exclude)) {
-      quarters[Math.floor(inDay(minute) / 15)].push(value);
+      const bucket = Math.floor(inDay(minute) / 15);
+      if (quarters[bucket]) quarters[bucket].push(value);
     }
   }
 
-  const intervals = agp.map((point, index) => {
-    const values = quarters[index];
-    return point.n === values.length ? point : {...point, ...agpQuantiles(values), n: values.length};
+  const intervals = agp.map(point => {
+    const bucket = Math.floor(inDay(point.t) / 15);
+    const values = quarters[bucket] || [];
+    if (!values.length || point.n === values.length) return point;
+    return {...point, ...agpQuantiles(values), n: values.length};
   });
   const hours = agpHours.map(hour => {
     const start = hour.h * 4;
     const values = quarters.slice(start, start + 4).flat();
-    const originalCount = agp.slice(start, start + 4).reduce((sum, point) => sum + point.n, 0);
-    if (values.length === originalCount) return {...hour, n: values.length};
+    const originalCount = agp.filter(p => Math.floor(inDay(p.t) / 60) === hour.h).reduce((sum, point) => sum + point.n, 0);
+    if (!values.length || values.length === originalCount) return {...hour, n: values.length || originalCount};
     const stats = agpQuantiles(values);
     return {...hour, ...stats, med: stats.p50, n: values.length};
   });
-  const sortedHours = [...hours].sort((a, b) => a.iqr - b.iqr);
-  const best = sortedHours[0], worst = sortedHours.at(-1);
-  const summary = exclude ? {...agpSummary, wideHours: hours.filter(hour => hour.level === 'wide').map(hour => hour.h),
-    bestHour: best.h, bestBand: [best.p5, best.p95], worstHour: worst.h, worstIqr: worst.iqr, worstBand: [worst.p5, worst.p95]} : agpSummary;
+  const rankedHours = hours.filter(hour => finite(hour.iqr)).sort((a, b) => a.iqr - b.iqr);
+  const best = rankedHours[0], worst = rankedHours.at(-1);
+  const summary = exclude && best && worst ? {...agpSummary, wideHours: hours.filter(hour => hour.level === 'wide').map(hour => hour.h),
+    bestHour: best.h, bestBand: [best.p5, best.p95], worstHour: worst.h, worstIqr: worst.iqr, worstBand: [worst.p5, worst.p95]} : {...agpSummary, wideHours: agpSummary.wideHours || []};
   return {days, intervals, hours, summary};
 }
 
@@ -2474,24 +2582,31 @@ const selectedAgpStats = key => agpStats[key][Number(excludeCompression)];
 
 function agpChart() {
   const {days: sampleDays, intervals, hours, summary} = selectedAgpStats(agpWindow);
-  const {fromDay, toDay, days, wideHours} = summary;
+  const {fromDay, toDay, days = 0, wideHours = []} = summary;
   const st = agpWindow === 'agpAll' ? overallStats : statsOf(sampleDays);
+  if (!intervals.length || !hours.length || !st) {
+    return `<figure class="figure section agp-card" aria-labelledby="agp-title"><div class="figure-head"><div class="agp-heading"><h2 id="agp-title">AGP 血糖图谱${tip('agp')}</h2></div></div><div class="empty">暂无足够连续血糖采样绘制 AGP 图谱。</div></figure>`;
+  }
   const conclusion = wideHours.length
     ? `<strong>${wideHours.join('、')} 点波动偏大</strong>，其余时段波动较小`
     : hours.every(hour => hour.level === 'stable') ? '全天各时段都稳定' : '全天没有波动偏大的时段';
   const windows = Object.keys(agpWindows);
   const windowButton = (key, label) => `<button type="button" data-agp="${key}" aria-pressed="${key === agpWindow}">${label}</button>`;
   const picker = windows.map(key =>
-    windowButton(key, `${key === 'agpAll' ? '全部' : '最近'} ${selectedAgpStats(key).summary.days} 天`)).join('');
+    windowButton(key, `${key === 'agpAll' ? '全部' : '最近'} ${selectedAgpStats(key).summary.days ?? 0} 天`)).join('');
   const comparison = windows.map(key => {
-    const {summary: {days, worstHour, worstIqr}, hours} = selectedAgpStats(key);
-    return windowButton(key, `<span>${days} 天</span> <span class="agp-compare-label">${key === 'agp7' ? '波动最大的是' : '最大'}</span> <strong>${worstHour} 点（${f2(worstIqr)}）</strong> <span>n=${number(hours[worstHour].n)}</span>`);
+    const {summary: {days: winDays = 0, worstHour, worstIqr}, hours: winHours} = selectedAgpStats(key);
+    const worstEntry = winHours.find(h => h.h === worstHour);
+    if (worstHour == null || !worstEntry) {
+      return windowButton(key, `<span>${winDays} 天</span> <span class="agp-compare-label">暂无数据</span>`);
+    }
+    return windowButton(key, `<span>${winDays} 天</span> <span class="agp-compare-label">${key === 'agp7' ? '波动最大的是' : '最大'}</span> <strong>${worstHour} 点（${f2(worstIqr)}）</strong> <span>n=${number(worstEntry.n)}</span>`);
   }).join('');
   const hourly = hours.map(({h, med, iqr, level, n}) => {
     const minute = h * 60;
     // 小时汇总没有 25% 和 75% 分位，范围明确标为整点采样的分位区间。
-    const {p25, p75, n: intervalCount} = intervals[minute / 15];
-    const text = `${agpHour(h)} · 中位数 ${f1(med)} · 波动 ${f2(iqr)} · n=${number(n)}\n${clock(minute)} 起 15 分钟 · 中间 50% 的采样在 ${f2(p25)}–${f2(p75)} · n=${number(intervalCount)}`;
+    const slot = intervals.find(p => p.t === minute) || {p25: null, p75: null, n: 0};
+    const text = `${agpHour(h)} · 中位数 ${f1(med)} · 波动 ${f2(iqr)} · n=${number(n)}\n${clock(minute)} 起 15 分钟 · 中间 50% 的采样在 ${f2(slot.p25)}–${f2(slot.p75)} · n=${number(slot.n)}`;
     return `<button type="button" class="agp-hour agp-${level}" data-tip="${escapeHTML(text)}" aria-label="${escapeHTML(`${agpLevels[level]} · ${text}`)}"></button>`;
   }).join('');
   return `<figure class="figure section agp-card" aria-labelledby="agp-title">
@@ -2512,19 +2627,21 @@ function agpChart() {
 }
 
 function agpPlot(width) {
-  const {agp} = agpWindows[agpWindow];
-  const {hours, summary: {bestHour, bestBand, worstHour, worstBand}} = selectedAgpStats(agpWindow);
-  const best = hours[bestHour];
+  const {intervals: agp, hours, summary: {bestHour, bestBand, worstHour, worstBand}} = selectedAgpStats(agpWindow);
+  if (!agp.length || !hours.length) return '';
+  const best = hours.find(h => h.h === bestHour);
+  const worst = hours.find(h => h.h === worstHour);
+  if (!best || !worst) return '';
   const compact = width < 560;
   const left = AGP_LEFT, right = width - AGP_RIGHT;
   const x = minute => left + (right - left) * minute / 1440;
   const labelWidth = compact ? 144 : 177, labelHeight = 39;
   const markers = [
-    [bestHour, '波动最小', bestBand ?? [best.p5, best.p95], 'var(--trace)'],
-    [worstHour, '波动最大', worstBand, 'var(--agp-risk)']
-  ].map(([hour, label, band, color]) => ({
+    [bestHour, '波动最小', bestBand ?? [best.p5, best.p95], 'var(--trace)', best.n],
+    [worstHour, '波动最大', worstBand ?? [worst.p5, worst.p95], 'var(--agp-risk)', worst.n]
+  ].map(([hour, label, band, color, count]) => ({
     xx: x(hour * 60), cx: limit(x(hour * 60), labelWidth / 2 + 1, width - labelWidth / 2 - 1),
-    title: `${agpHour(hour)} ${label}`, range: `90% 采样 ${f1(band[0])}–${f1(band[1])} · n=${number(hours[hour].n)}`, color
+    title: `${agpHour(hour)} ${label}`, range: `90% 采样 ${f1(band[0])}–${f1(band[1])} · n=${number(count)}`, color
   }));
   const stagger = Math.abs(markers[0].cx - markers[1].cx) < labelWidth + 5;
   const height = (compact ? 247 : 294) + (stagger ? labelHeight + 4 : 0);
@@ -2605,9 +2722,15 @@ function periodDetails(days) {
     const ref = periodHeaderRef(key);
     return `<th scope="col">${label}${tip(key)}${ref ? `<span class="th-ref">${escapeHTML(ref)}</span>` : ''}</th>`;
   }).join('');
-  const rows = days.map(day => `<tr><td>${tableDate(day)} <span class="muted">n=${number(dayStats[day].n)}</span></td>
+  const rows = days.map(day => {
+    const st = dayStats[day];
+    if (!st) {
+      return `<tr><td>${tableDate(day)} <span class="muted">无采样</span></td>${periodFields.map(([label, key]) => `<td>${mobileLabel(label, key)}<span class="missing">—</span></td>`).join('')}</tr>`;
+    }
+    return `<tr><td>${tableDate(day)} <span class="muted">n=${number(st.n)}</span></td>
     ${periodFields.map(([label, key, format]) =>
-      `<td>${mobileLabel(label, key)}${periodValue(key, dayStats[day], format)}</td>`).join('')}</tr>`).join('');
+      `<td>${mobileLabel(label, key)}${periodValue(key, st, format)}</td>`).join('')}</tr>`;
+  }).join('');
   return `<section class="section">${sectionHead('逐日明细', 'mmol/L')}<div class="table-wrap">
     <table class="table"><thead><tr><th scope="col">日期</th>${head}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
@@ -2627,7 +2750,7 @@ function comparisonRows(days) {
   return days.map(day => {
     const matches = (mealsBy[day] || []).filter(m => m.slot === mealFilter).sort((a,b) => a.t.localeCompare(b.t));
     return (matches.length ? matches : [null]).map(m => {
-      return `<tr><td>${tableDate(day)}</td><td>${mobileLabel('时间')}${m ? `<time datetime="${day}T${m.t}">${m.t}</time>` : '—'}</td>
+      return `<tr><td>${tableDate(day)}</td><td>${mobileLabel('时间')}${m ? `<time datetime="${escapeHTML(day)}T${escapeHTML(m.t)}">${escapeHTML(m.t)}</time>` : '—'}</td>
         <td>${mobileLabel('形态', 'shape')}${mealShape(m)}</td>
         <td class="${valueClass(m?.base)}">${mobileLabel('餐前', 'pre')}${f1(m?.base)}</td>
         <td class="${valueClass(m?.peak)}">${mobileLabel('最高值', 'peak')}${f1(m?.peak)}</td>
@@ -2696,16 +2819,21 @@ function energyPlot(points, max, unit, barFor) {
 }
 
 function energyComparisonBars(day, percent) {
-  if (day.intake == null && day.tdee == null) return ['', '未记录摄入与全天消耗'];
-  const balance = day.deficit;
-  const lower = Math.min(day.intake, day.tdee);
-  const distance = Math.abs(day.tdee - day.intake);
-  const area = balance == null ? '' : `<i class="energy-gap-area energy-balance" data-tone="${energyBalanceTone(balance)}" style="--bar:${percent(distance)};--lower:${percent(lower)}"></i>`;
+  const view = balanceView(day);
+  const intake = view.intake;
+  const burn = view.tdee ? view.tdee.v : null;
+  if (intake == null && burn == null) return ['', '未记录摄入与全天消耗'];
+  const balance = view.deficit;
+  const canShade = balance != null && intake != null && burn != null;
+  const lower = canShade ? Math.min(intake, burn) : 0;
+  const distance = canShade ? Math.abs(burn - intake) : 0;
+  const area = canShade ? `<i class="energy-gap-area energy-balance" data-tone="${energyBalanceTone(balance)}" style="--bar:${percent(distance)};--lower:${percent(lower)}"></i>` : '';
   const bars = `<div class="energy-pair" aria-hidden="true">${area}
-    ${day.intake == null ? '' : `<i class="energy-mark energy-intake" style="--bar:${percent(day.intake)}"></i>`}
-    ${day.tdee == null ? '' : `<i class="energy-mark energy-total" style="--bar:${percent(day.tdee)}"></i>`}</div>`;
-  const gap = balance == null ? '' : `\n${energyBalanceLabel(balance)} ${Math.abs(balance)} kcal`;
-  return [bars, `${recordedLabel(day, 'intake', '已记录摄入')} ${f1(day.intake)} kcal\n全天总消耗 ${f1(day.tdee)} kcal${gap}\n${day.complete ? '饮食已确认完整' : '饮食未确认完整'}`];
+    ${intake == null ? '' : `<i class="energy-mark energy-intake" style="--bar:${percent(intake)}"></i>`}
+    ${burn == null ? '' : `<i class="energy-mark energy-total" style="--bar:${percent(burn)}"></i>`}</div>`;
+  const gap = balance == null ? '' : `\n${energyBalanceLabel(balance)}${view.live ? '（实时）' : ''} ${Math.abs(balance)} kcal`;
+  const status = view.live ? `实时 · 截至 ${clock(view.now.m)}` : '按已记录餐次';
+  return [bars, `${recordedLabel(day, 'intake', '已记录摄入')} ${f1(intake)} kcal\n全天总消耗 ${view.tdee?.approx ? '≈ ' : ''}${f1(burn)} kcal${gap}\n${status}`];
 }
 
 function energyCostBar(day, percent) {
@@ -2717,13 +2845,16 @@ function periodEnergy(days) {
   let cents = 0, costDays = 0;
   const points = days.map(date => {
     const day = byDay[date];
-    if (day.cost != null) { cents += Math.round(day.cost * 100); costDays++; }
+    if (day?.cost != null) { cents += Math.round(day.cost * 100); costDays++; }
     return {...day, runningCost: costDays ? cents / 100 : null};
   });
   const recorded = points.filter(day => day.intake != null);
-  const maxKcal = Math.max(1, Math.ceil(Math.max(0, ...points.flatMap(day => [day.tdee, day.intake].filter(value => value != null))) / 1000)) * 1000;
-  const totalCost = points.at(-1).runningCost;
-  const maxCost = Math.max(1, Math.ceil(totalCost / 10)) * 10;
+  const maxKcal = Math.max(1, Math.ceil(Math.max(0, ...points.flatMap(day => {
+    const v = balanceView(day);
+    return [v.tdee?.v, v.intake].filter(value => value != null);
+  })) / 1000)) * 1000;
+  const totalCost = points.at(-1)?.runningCost ?? null;
+  const maxCost = Math.max(1, Math.ceil((totalCost ?? 0) / 10)) * 10;
   return `<section class="section energy-section">${sectionHead('能量与花费')}
     <div class="energy-period"><figure class="energy-period-chart">
       <div class="energy-plot-header"><h3>逐日摄入与消耗</h3><div class="energy-keys">
@@ -2732,7 +2863,7 @@ function periodEnergy(days) {
         <span class="energy-key"><i class="energy-balance"></i>缺口 / 盈余</span>
       </div></div>
       ${energyPlot(points, maxKcal, 'kcal', energyComparisonBars)}
-      <figcaption class="energy-chart-note">摄入有记录 ${recorded.length}/${days.length} 天 · 饮食已确认完整 ${points.filter(day => day.complete).length} 天 · 缺口仅计资料完整的日期</figcaption>
+      <figcaption class="energy-chart-note">摄入有记录 ${recorded.length}/${days.length} 天 · 饮食已确认完整 ${points.filter(day => day.complete).length} 天 · 缺口按已记录摄入与全天总消耗计算</figcaption>
     </figure><figure class="energy-period-chart">
       <div class="energy-plot-header"><h3>累计已知食物花费</h3><strong class="energy-cost-total">${f2(totalCost)} <small>元</small></strong></div>
       ${energyPlot(points, maxCost, '元', energyCostBar)}
@@ -2775,7 +2906,7 @@ function paintChart() {
 function paintDayPlot(plot, width, day, range, height) {
   const view = dayPlot(day, width, range, height);
   plot.innerHTML = `${view.svg}<div class="chart-tooltip" hidden><div class="chart-snap-label" hidden></div><time></time>${['今天', '昨天', '前天'].map(label =>
-    `<div class="chart-tooltip-row"><span>${label}</span><strong></strong></div>`).join('')}<div class="chart-tooltip-detail" hidden></div></div>`;
+    `<div class="chart-tooltip-row"><span>${label}</span><strong></strong></div>`).join('')}<div class="chart-tooltip-detail" hidden></div></div><span class="energy-sr chart-sr" role="status" aria-live="polite"></span>`;
   plot.dataset.width = width;
   return bindChartPointer(plot, view, day);
 }
@@ -2790,15 +2921,69 @@ function bindChartPointer(plot, {start, end, series, left, right, top, bottom, y
   const snapLabel = tooltip.querySelector('.chart-snap-label');
   const detail = tooltip.querySelector('.chart-tooltip-detail');
   const time = tooltip.querySelector('time'), readings = [...tooltip.querySelectorAll('strong')];
-  const colors = ['var(--trace)', '#b9c8ce', '#8fa0ab'];
+  const liveAnnounce = plot.querySelector('.chart-sr');
+  const colors = ['var(--trace)', 'var(--before, #b9c8ce)', 'var(--muted)'];
   const seriesDays = series.map((_, index) => shift(day, -index));
   const mobile = mobileView.matches;
   const minDrag = 8, snapRadius = mobile ? 22 : 10;
   let drag = null;
+  let keyIndex = -1;
+  const xAt = minute => left + (minute - start) / Math.max(1, end - start) * (right - left);
   const hide = () => {
     guide.style.display = 'none';
     guide.classList.remove('is-snapped');
     tooltip.hidden = true;
+  };
+  const showAt = (minute, snapped, pxOverride, mouseYOverride) => {
+    const box = svg.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const unitsPerPixel = svg.viewBox.baseVal.width / box.width;
+    const xx = snapped?.x ?? pxOverride ?? xAt(minute);
+    const timeAtCursor = clock(Math.min(1439, Math.max(0, Math.round(minute))));
+    guide.classList.toggle('is-snapped', Boolean(snapped));
+    line.setAttribute('x1', xx);
+    line.setAttribute('x2', xx);
+    snapLabel.hidden = !snapped;
+    snapLabel.textContent = snapped ? snapped.label : '';
+    detail.hidden = !snapped?.details.length;
+    detail.innerHTML = detail.hidden ? '' : snapped.details.join('');
+    time.hidden = Boolean(snapped);
+    time.dateTime = `${day}T${timeAtCursor}`;
+    time.textContent = `${+day.slice(5, 7)}月${+day.slice(8)}日 周${dow(day)} ${timeAtCursor}`;
+    let todayVal = null;
+    series.forEach((points, index) => {
+      const keyPoint = index === 0 ? snapped : null;
+      const sample = sampleNear(points, minute);
+      const value = keyPoint?.value ?? sample?.[1];
+      if (index === 0) todayVal = value;
+      const dot = dots[index];
+      readings[index].textContent = f1(value);
+      readings[index].className = valueClass(value);
+      const visible = keyPoint || value != null;
+      dot.setAttribute('visibility', visible ? 'visible' : 'hidden');
+      if (visible) {
+        const yy = value == null ? bottom - 7 : y(value);
+        const compression = sample && sample[1] === value && isCompressionLow(seriesDays[index], sample[0], value);
+        dot.setAttribute('cx', xx);
+        dot.setAttribute('cy', yy);
+        dot.setAttribute('fill', compression ? 'none' : isBad(value) ? chartColor(value) : keyPoint ? 'var(--chart-key-point)' : colors[index]);
+        dot.setAttribute('stroke', compression ? 'var(--chart-low)' : 'var(--dark)');
+        if (keyPoint) {
+          ring.setAttribute('cx', xx);
+          ring.setAttribute('cy', yy);
+        }
+      }
+    });
+    guide.style.removeProperty('display');
+    tooltip.hidden = false;
+    const mouseX = xx / unitsPerPixel;
+    const mouseY = mouseYOverride ?? (todayVal != null ? y(todayVal) * box.height / svg.viewBox.baseVal.height : box.height * 0.35);
+    const {offsetWidth: tw, offsetHeight: th} = tooltip;
+    tooltip.style.left = `${limit(mouseX + (mouseX + 14 + tw > box.width ? -tw - 14 : 14), 4, Math.max(4, box.width - tw - 4))}px`;
+    tooltip.style.top = `${limit(mouseY + (mouseY + 12 + th > box.height ? -th - 12 : 12), 4, Math.max(4, box.height - th - 4))}px`;
+    if (liveAnnounce) {
+      liveAnnounce.textContent = `${timeAtCursor} 血糖 ${f1(todayVal)} mmol/L${snapped ? `，${snapped.label}` : ''}`;
+    }
   };
   const position = event => {
     const box = svg.getBoundingClientRect();
@@ -2824,47 +3009,23 @@ function bindChartPointer(plot, {start, end, series, left, right, top, bottom, y
       }
     }
     const cursorMinute = minuteAt(px);
-    const minute = snapped?.minute ?? cursorMinute;
-    const xx = snapped?.x ?? px, timeAtCursor = clock(Math.min(1439, Math.round(minute)));
-    guide.classList.toggle('is-snapped', Boolean(snapped));
-    line.setAttribute('x1', xx);
-    line.setAttribute('x2', xx);
-    snapLabel.hidden = !snapped;
-    snapLabel.textContent = snapped ? snapped.label : '';
-    detail.hidden = !snapped?.details.length;
-    detail.innerHTML = detail.hidden ? '' : snapped.details.join('');
-    time.hidden = Boolean(snapped);
-    time.dateTime = `${day}T${timeAtCursor}`;
-    time.textContent = `${+day.slice(5, 7)}月${+day.slice(8)}日 周${dow(day)} ${timeAtCursor}`;
-    series.forEach((points, index) => {
-      const keyPoint = index === 0 ? snapped : null;
-      const sample = sampleNear(points, minute);
-      const value = keyPoint?.value ?? sample?.[1];
-      const dot = dots[index];
-      readings[index].textContent = f1(value);
-      readings[index].className = valueClass(value);
-      const visible = keyPoint || value != null;
-      dot.setAttribute('visibility', visible ? 'visible' : 'hidden');
-      if (visible) {
-        const yy = value == null ? bottom - 7 : y(value);
-        const compression = sample && sample[1] === value && isCompressionLow(seriesDays[index], sample[0], value);
-        dot.setAttribute('cx', xx);
-        dot.setAttribute('cy', yy);
-        dot.setAttribute('fill', compression ? 'none' : isBad(value) ? chartColor(value) : keyPoint ? 'var(--chart-key-point)' : colors[index]);
-        dot.setAttribute('stroke', compression ? 'var(--chart-low)' : 'var(--dark)');
-        if (keyPoint) {
-          ring.setAttribute('cx', xx);
-          ring.setAttribute('cy', yy);
-        }
-      }
-    });
-    guide.style.removeProperty('display');
-    tooltip.hidden = false;
-    const mouseX = xx / unitsPerPixel, mouseY = event.clientY - box.top;
-    const {offsetWidth: tw, offsetHeight: th} = tooltip;
-    tooltip.style.left = `${limit(mouseX + (mouseX + 14 + tw > box.width ? -tw - 14 : 14), 4, box.width - tw - 4)}px`;
-    tooltip.style.top = `${limit(mouseY + (mouseY + 12 + th > box.height ? -th - 12 : 12), 4, box.height - th - 4)}px`;
+    showAt(snapped?.minute ?? cursorMinute, snapped, snapped?.x ?? px, event.clientY - box.top);
   };
+  const navPoints = series[0] || [];
+  plot.onkeydown = event => {
+    if (event.key === 'Escape') { hide(); return; }
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    if (!navPoints.length) return;
+    event.preventDefault();
+    if (event.key === 'Home') keyIndex = 0;
+    else if (event.key === 'End') keyIndex = navPoints.length - 1;
+    else if (keyIndex < 0) keyIndex = event.key === 'ArrowLeft' ? navPoints.length - 1 : 0;
+    else keyIndex = limit(keyIndex + (event.key === 'ArrowRight' ? 1 : -1), 0, navPoints.length - 1);
+    const [minute] = navPoints[keyIndex];
+    const snapped = snapPoints.find(p => Math.abs(p.minute - minute) <= 2) || null;
+    showAt(snapped?.minute ?? minute, snapped);
+  };
+  plot.onblur = () => { keyIndex = -1; hide(); };
   if (mobile) {
     plot.onpointerdown = event => { if (event.isPrimary && event.button === 0) hover(event, position(event)); };
     plot.onpointermove = event => { if (event.isPrimary && event.pointerType !== 'touch') hover(event, position(event)); };
@@ -2997,11 +3158,16 @@ function openChartZoom(trigger) {
 }
 
 function render() {
-  if (!scale || $('.top').hidden) return;
+  if (!scale || !active || $('.top').hidden) return;
   const days = rangeDays();
   $('#formula').hidden = true;
+  if (!anchor || !days.length) {
+    $('#lbl').textContent = '暂无记录';
+    $('#body').innerHTML = '<div class="empty">暂无健康记录数据，请先同步飞书并重新构建看板。</div>';
+    return;
+  }
   $('#lbl').innerHTML = mode === 'day'
-    ? `<time datetime="${anchor}">${formatDate(anchor)}</time><span class="weekday">周${dow(anchor)}</span>`
+    ? `<time datetime="${escapeHTML(anchor)}">${formatDate(anchor)}</time><span class="weekday">周${dow(anchor)}</span>`
     : mode === 'week' ? `${shortDate(days[0])} – ${shortDate(days.at(-1))}`
     : `${anchor.slice(0,4)} 年 ${+anchor.slice(5,7)} 月`;
   $('#body').innerHTML = mode === 'day' ? renderDay() : renderPeriod(days);
@@ -3009,6 +3175,7 @@ function render() {
 }
 
 function step(n) {
+  if (!anchor) return;
   const before = anchor;
   if (mode === 'day') anchor = clampDay(shift(anchor, n));
   if (mode === 'week') anchor = clampDay(shift(anchor, n * 7));
@@ -3150,26 +3317,27 @@ function dayReport(view, day) {
   const st = dayStats[day.d];
   const {hasGlucose, label, tone, highSummary} = dayConclusionState(day, st);
   const workout = energyWorkout(day, exBy[day.d] || []);
+  const energyView = balanceView(day);
   reportConclusion(view, {label, tone, tir: hasGlucose ? st.tir : null, excellentTitle: tone === 'good',
     detail: hasGlucose ? `${highSummary} · n=${number(st.n)}` : '暂无动态血糖采样'});
-  const metrics = [['平均血糖', f2(st.mg), 'mg', st.mg], ['标准差', f2(st.sd), 'sd', st.sd], ['最低值', f1(st.mn)],
-    ['最大波动', f1(st.swing), 'swing', st.swing], ['GMI', st.gmi == null ? '—' : `${f2(st.gmi)}%`, 'gmi', st.gmi],
-    ['TBR', `${f2(st.tbr)}%`, 'tbr', st.exactRangeRates.tbr]];
+  const metrics = [['平均血糖', f2(st?.mg), 'mg', st?.mg], ['标准差', f2(st?.sd), 'sd', st?.sd], ['最低值', f1(st?.mn)],
+    ['最大波动', f1(st?.swing), 'swing', st?.swing], ['GMI', st?.gmi == null ? '—' : `${f2(st.gmi)}%`, 'gmi', st?.gmi],
+    ['TBR', st?.tbr == null ? '—' : `${f2(st.tbr)}%`, 'tbr', st?.exactRangeRates?.tbr]];
   metrics.forEach(([name, value, key, raw], i) => {
     const x = REPORT_MARGIN + i * REPORT_CONTENT / metrics.length;
     text(x, 351, name, 21, {fill: reportGray});
     text(x, 391, value, 32, {weight: 700, className: excellentClass(key, raw)});
   });
-  reportCurve(view, day.pts);
+  reportCurve(view, day.pts || []);
 
   rule(648);
   text(REPORT_MARGIN, 695, '能量与花费', 32, {weight: 700});
   text(REPORT_RIGHT, 695, `${recordedLabel(day, 'cost', '食物成本')} ${reportCost(day.cost)}`, 23, {align: 'end', fill: reportGray});
-  text(REPORT_MARGIN, 744, `${recordedLabel(day, 'intake', day.complete ? '全天摄入' : '已记录摄入')} ${reportKcal(day.intake)}`, 27);
+  text(REPORT_MARGIN, 744, `${recordedLabel(day, 'intake', day.complete ? '全天摄入' : '已记录摄入')} ${reportKcal(energyView.intake)}`, 27);
   text(550, 744, `运动消耗 ${reportKcal(workout.kcal)}`, 27);
-  text(REPORT_MARGIN, 785, `全天总消耗 ${reportKcal(day.tdee)}`, 27);
-  const balance = day.deficit == null ? null : Math.abs(day.deficit);
-  text(550, 785, day.deficit == null ? '资料不完整，差额暂不计算' : `${energyBalanceLabel(day.deficit)} ${reportKcal(balance)}`, 27);
+  text(REPORT_MARGIN, 785, `全天总消耗 ${energyView.tdee?.approx ? '≈ ' : ''}${reportKcal(energyView.tdee?.v)}`, 27);
+  const balance = energyView.deficit == null ? null : Math.abs(energyView.deficit);
+  text(550, 785, energyView.deficit == null ? '缺少摄入或总消耗，差额暂不计算' : `${energyBalanceLabel(energyView.deficit)}${energyView.live ? '（实时）' : ''} ${reportKcal(balance)}`, 27);
 
   const meals = [...mealSlotsFor(day)].sort((a, b) => a.time.localeCompare(b.time));
   const workoutY = reportMeals(view, meals);
@@ -3366,6 +3534,7 @@ function exportPage() {
 
 function exportShare() {
   const days = rangeDays();
+  if (!days.length || !anchor) throw new Error('暂无可导出的健康数据');
   const [title, key, period] = reportPeriodInfo(days);
   const view = reportDrawing();
   view.text(REPORT_MARGIN, 115, title, 50, {weight: 700});
@@ -3373,10 +3542,10 @@ function exportShare() {
   view.rule(146);
   const endY = mode === 'day' ? dayReport(view, byDay[anchor]) : periodReport(view, days.map(day => byDay[day]));
   const lowY = reportWeight(view, endY + 40) + 37;
-  const {artEvents, realEvents} = D.lowStat;
+  const {artEvents = 0, realEvents = 0} = D.lowStat || {};
   const st = overallStats;
   const scope = excludeCompression ? excludedLabel : '含全部采样';
-  view.text(REPORT_MARGIN, lowY, `全期最低值 ${f1(st.mn)} mmol/L · TBR ${f2(st.tbr)}% · n=${number(st.n)} · ${scope}`, 21, {fill: reportGray});
+  view.text(REPORT_MARGIN, lowY, st ? `全期最低值 ${f1(st.mn)} mmol/L · TBR ${f2(st.tbr)}% · n=${number(st.n)} · ${scope}` : '暂无全期血糖采样', 21, {fill: reportGray});
   view.text(REPORT_MARGIN, lowY + 31, `低血糖事件 · ${number(artEvents)} 次伴随快速回升 · ${number(realEvents)} 次需留意`, 21, {fill: reportGray});
   const height = Math.ceil(Math.max(REPORT_MIN_HEIGHT, lowY + 141));
   view.svg.setAttribute('height', height);
@@ -3448,8 +3617,7 @@ document.addEventListener('focusin', e => { if (isTip(e.target)) showTip(e.targe
 document.addEventListener('focusout', e => { if (isTip(e.target)) $('#formula').hidden = true; });
 document.addEventListener('click', e => { if (isTip(e.target)) showTip(e.target); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#formula').hidden = true; });
-window.addEventListener('scroll', () => { $('#formula').hidden = true; }, {passive: true});
-new ResizeObserver(paintChart).observe($('#body'));
+const bodyObserver = new ResizeObserver(() => { if (active) paintChart(); });
 
 $('#body').addEventListener('keydown', event => {
   const cell = event.target;
@@ -3492,13 +3660,13 @@ $('#body').addEventListener('click', event => {
     writeViewHash();
     agpButton.closest('.agp-card').outerHTML = agpChart();
     paintChart();
-    $(`.${group} [data-agp="${agpWindow}"]`).focus({preventScroll: true});
+    $(`.${group} [data-agp="${agpWindow}"]`)?.focus({preventScroll: true});
     return;
   }
   if (event.target.closest('.reset-zoom')) {
     zoomRange = null;
     render();
-    $('#day-chart-title').focus({preventScroll: true});
+    $('#day-chart-title')?.focus({preventScroll: true});
   }
   const mealButton = event.target.closest('[data-meal]');
   if (mealButton) {
@@ -3508,7 +3676,9 @@ $('#body').addEventListener('click', event => {
   }
 });
 
-$('#coverage').innerHTML = `${D.meta.first.slice(0,4)}.${shortDate(D.meta.first)} – ${shortDate(D.meta.last)} <span class="sample-total">· ${number(D.meta.samples)} 个采样</span>`;
+$('#coverage').innerHTML = D.meta?.first && D.meta?.last
+  ? `${D.meta.first.slice(0,4)}.${shortDate(D.meta.first)} – ${shortDate(D.meta.last)} <span class="sample-total">· ${number(D.meta.samples ?? 0)} 个采样</span>`
+  : '暂无采样数据';
 $('.scale-seg').innerHTML = Object.entries(SCALES).map(([key, {label, range}]) =>
   `<button type="button" data-scale="${key}" aria-pressed="false">${label} ${range}</button>`).join('');
 const scaleButtons = [...document.querySelectorAll('.scale-seg button')];
@@ -3529,6 +3699,8 @@ const filter = toolbarTemplate.querySelector('.mobile-filter');
 const filterPanel = filter.querySelector('.filter-panel');
 const compressionTip = compressionToggle.dataset.tip;
 let toolbarExpanded = false;
+let scrollFrame = 0;
+let liveEnergyTimer = null;
 
 function updateToolbar() {
   const scrolled = window.scrollY > 56;
@@ -3570,9 +3742,13 @@ function syncMobileToolbar() {
 toolbarToggle.onclick = () => {
   toolbarExpanded = !toolbarExpanded;
   updateToolbar();
-  if (toolbarExpanded) actions.querySelector('[aria-pressed=true]').focus({preventScroll: true});
+  if (toolbarExpanded) actions.querySelector('[aria-pressed=true]')?.focus({preventScroll: true});
 };
-window.addEventListener('scroll', () => {
+
+function handleScroll() {
+  scrollFrame = 0;
+  if (!active) return;
+  $('#formula').hidden = true;
   if (!mobileView.matches) return;
   if (toolbarExpanded || (window.scrollY > 56 && !topBar.classList.contains('is-collapsed'))) {
     toolbarExpanded = false;
@@ -3583,9 +3759,15 @@ window.addEventListener('scroll', () => {
   if (toolbarToggle.hidden === (window.scrollY > 56) || topBar.classList.contains('is-collapsed') !== (window.scrollY > 56)) updateToolbar();
   const plot = $('#day-plot');
   if (plot?.dataset.width) {
-    plot.querySelector('.chart-tooltip').hidden = true;
-    plot.querySelector('.chart-guide').style.display = 'none';
+    const tt = plot.querySelector('.chart-tooltip');
+    const gd = plot.querySelector('.chart-guide');
+    if (tt) tt.hidden = true;
+    if (gd) gd.style.display = 'none';
   }
+}
+window.addEventListener('scroll', () => {
+  if (!active || scrollFrame) return;
+  scrollFrame = requestAnimationFrame(handleScroll);
 }, {passive: true});
 
 function setScale(nextScale) {
@@ -3611,14 +3793,44 @@ function writeViewHash() {
   if (url.href !== location.href) window.history.pushState(null, '', url);
 }
 
-function readViewHash() {
-  const parts = location.hash.slice(1).split('&');
-  if (['', 'home', 'food', 'bodyStats', 'insights'].includes(parts[0])) return;
+function applyHash(rawHash = location.hash.slice(1)) {
+  const parts = String(rawHash || '').replace(/^#/, '').split('&');
   const nextMode = viewButtons.find(button => parts.includes(button.dataset.m))?.dataset.m ?? 'day';
   if (mode !== nextMode) setMode(nextMode);
   setScale(parts.includes('healthy') ? 'normal' : 'dm');
   agpWindow = Object.keys(agpWindows).find(key => parts.includes(key)) ?? 'agpAll';
+}
+
+function refreshLiveEnergy() {
+  if (!active || mode !== 'day' || !anchor || !byDay[anchor]) return;
+  if (anchor !== shNow().d) return;
+  const host = $('#body [data-dm-energy]');
+  if (host) host.outerHTML = dayEnergy(byDay[anchor], exBy[anchor] || []);
+}
+
+function mount(rawHash = location.hash.slice(1)) {
+  active = true;
+  applyHash(rawHash);
+  bodyObserver.observe($('#body'));
+  clearInterval(liveEnergyTimer);
+  liveEnergyTimer = setInterval(refreshLiveEnergy, 30000);
   render();
+  updateToolbar();
+}
+
+function unmount() {
+  active = false;
+  bodyObserver.disconnect();
+  clearInterval(liveEnergyTimer);
+  liveEnergyTimer = null;
+  if (scrollFrame) {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+  }
+  setExportMenu(false);
+  filter.open = false;
+  $('#chart-dialog')?.close();
+  $('#formula').hidden = true;
 }
 
 for (const button of scaleButtons) {
@@ -3637,7 +3849,7 @@ for (const button of viewButtons) {
 }
 $('#prev').onclick = () => step(-1);
 $('#next').onclick = () => step(1);
-$('#today').onclick = () => { anchor = latest; zoomRange = null; render(); };
+$('#today').onclick = () => { if (!latest) return; anchor = latest; zoomRange = null; render(); };
 compressionToggle.onclick = () => {
   excludeCompression = !excludeCompression;
   compressionToggle.setAttribute('aria-pressed', excludeCompression);
@@ -3653,32 +3865,50 @@ exportButton.onclick = () => {
 $('#export-page').onclick = () => runExport(exportPage);
 $('#export-share').onclick = () => runExport(exportShare);
 document.addEventListener('click', event => {
+  if (!active) return;
   if (!exportOptions.hidden && !event.target.closest('.export-control')) setExportMenu(false);
   if (filter.open && !filter.contains(event.target)) filter.open = false;
 });
 document.addEventListener('keydown', event => {
+  if (!active) return;
   if (event.key === 'Escape' && !exportOptions.hidden) {
     setExportMenu(false);
     exportButton.focus();
   }
   if (event.key === 'Escape' && filter.open) {
     filter.open = false;
-    filter.querySelector('summary').focus({preventScroll: true});
+    filter.querySelector('summary')?.focus({preventScroll: true});
   }
 });
 window.addEventListener('resize', () => {
+  if (!active) return;
   if (!exportOptions.hidden) fitExportPanel(exportOptions);
   if (exportStatus.classList.contains('export-panel')) fitExportPanel(exportStatus);
+});
+window.addEventListener('sjthemechange', () => {
+  if (!active) return;
+  $('#day-plot')?.removeAttribute('data-width');
+  $('#agp-plot')?.removeAttribute('data-width');
+  paintChart();
 });
 mobileView.addEventListener('change', () => {
   if (mobileView.matches) zoomRange = null;
   syncMobileToolbar();
-  render();
+  if (active) render();
 });
-window.addEventListener('hashchange', readViewHash);
 exportButton.innerHTML = exportLabel();
 if (mobileView.matches) syncMobileToolbar();
-readViewHash();
+setScale('dm');
+window.sjGlucose = {mount, unmount, render};
+window.render = render;
+// 独立预览 template.html（无 home.html 壳层）时兜底自启；构建后的完整看板由 home.html 统一路由调度。
+document.addEventListener('DOMContentLoaded', () => {
+  if (!document.getElementById('sj-app')) {
+    window.addEventListener('hashchange', () => mount(location.hash.slice(1)));
+    mount(location.hash.slice(1));
+  }
+}, {once: true});
+})();
 </script>
 </body>
 </html>
