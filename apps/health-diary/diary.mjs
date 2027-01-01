@@ -2,21 +2,16 @@ import { createHash } from 'node:crypto';
 import { createRecords, records, updateRecord, workbook } from './feishu.mjs';
 import { glucoseStats, mergedSamples } from './glucose.mjs';
 import { portionCost, servingsUsed } from './pricing.mjs';
+import { localDay, num, shanghaiDateOf } from './utils.mjs';
 
 export const mealTypes = ['早餐', '午餐', '晚餐', '加餐'];
 export const purchaseCategories = ['食材', '主食', '零食', '饮料', '药品', '其他'];
 const slots = ['凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前'];
 const sampleFields = ['餐前血糖', '餐后1h', '餐后2h', '餐后3h', '餐后4h'];
-const num = (value) => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
-  return null;
-};
 const stamp = (value) => value ? Date.parse(value) || null : null;
-const dateOf = (value) => value?.slice(0, 10);
+const dateOf = (value) => shanghaiDateOf(value);
 const withTime = (date, time) => stamp(`${date}T${time}:00+08:00`);
-const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
-export const dayOf = (value) => localDate.format(value);
+export const dayOf = (value) => localDay(value);
 const noteKey = '网页录入编号';
 const withoutKey = (note) => String(note ?? '').replace(/(?:^|\n)网页录入编号：[a-f\d-]+(?:\/\d+)?(?=\n|$)/gi, '').trim();
 const catalogKey = '网页食品编号';
@@ -254,7 +249,7 @@ export function readCurve(date, diary) {
       addExercise({ ...exercise, energy: num(exercise.energy), source: '血糖 Excel' });
     }
   }
-  if (conflicts.size) warnings.push(`${conflicts.size} 个采样时间在不同附件中有冲突，曲线留空。`);
+  if (conflicts.size) warnings.push(`${conflicts.size} 个采样时间在不同附件中有冲突，已剔除冲突时刻点。`);
   for (const day of diary.days) {
     if (day.date !== date && withTime(day.date, '00:00') !== start - 86400000) continue;
     for (const exercise of noteExercises(day)) addExercise(exercise);

@@ -5,6 +5,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { records, updateRecords } from './feishu.mjs';
+import { num } from './utils.mjs';
 
 const legacy = /^鱼跃安耐糖导出的连续血糖采样/;
 const marker = /波动值 [-−\d.]+（波动值算法待验证）/;
@@ -13,9 +14,13 @@ const marker = /波动值 [-−\d.]+（波动值算法待验证）/;
 export function rewriteSwing(text, pre, post) {
   if (!legacy.test(text) || /（餐后2h − 餐前）|波动值无法计算/.test(text)) return null;
   if (!marker.test(text) && /波动值/.test(text)) return null;
-  const value = pre == null || post == null ? '波动值无法计算（2h 采样缺失）'
+  const preValue = num(pre);
+  const postValue = num(post);
+  const value = preValue == null && postValue == null ? '波动值无法计算（餐前与 2h 采样缺失）'
+    : preValue == null ? '波动值无法计算（餐前采样缺失）'
+    : postValue == null ? '波动值无法计算（2h 采样缺失）'
     // Number(...).toFixed(1) 既去掉 -0.0，也把 0 显示成 0.0。
-    : `波动值 ${(Number((post - pre).toFixed(1)) || 0).toFixed(1)}（餐后2h − 餐前）`;
+    : `波动值 ${(Number((postValue - preValue).toFixed(1)) || 0).toFixed(1)}（餐后2h − 餐前）`;
   return marker.test(text) ? text.replace(marker, value) : text.replace(/。?\s*$/, `；${value}。`);
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { autoNote, categoryEstimateMethod, describeFoodPlan, detailRow, mealEnergyFields, mealNoteText, pendingEntries, planFoods, planPrices, touchedEntries, withDetailRows } from './food-import.mjs';
+import { autoNote, categoryEstimateMethod, describeFoodPlan, detailRow, mealEnergyFields, mealNoteText, nutritionOf, pendingEntries, planFoods, planPrices, touchedEntries, withDetailRows } from './food-import.mjs';
 import { isMass } from './food-parse.mjs';
 import { planMeal } from './import-glucose.mjs';
 
@@ -100,12 +100,13 @@ test('价格计划：武汉价重查新发地，没价的查，主人购入价�
     { prodName: '鲤鱼', specInfo: '>1000g', lowPrice: '5.5', avgPrice: '5.75', highPrice: '6.0', unitInfo: '斤', pubDate: '2026-12-03 00:00:00' },
   ];
   const fetchImpl = async (url, options) => ({ text: async () => JSON.stringify({ list: rows.filter((row) => row.prodName === Object.fromEntries(options.body.entries()).prodName) }) });
-  const prices = await planPrices(touchedEntries(food).concat([{ 食物名称: '鲤鱼' }, { 食物名称: '洋葱', '最近购入价（元）': 1.4 }]), { priceRows, fetchImpl, date: '2026-12-03' });
+  const prices = await planPrices(touchedEntries(food).concat([{ 食物名称: '鲤鱼' }, { 食物名称: '洋葱', '最近购入价（元）': 1.4 }, { 食物名称: '查无此价', 每份单位: '个' }]), { priceRows, fetchImpl, date: '2026-12-03' });
   const status = Object.fromEntries(prices.map((item) => [item.entry['食物名称'], item.status]));
   assert.deepEqual(status, {
-    西红柿: '主人购入价或已有北京价，保留', 鸡蛋: '主人购入价或已有北京价，保留', 散牧散养水牛酸奶: '主人购入价或已有北京价，保留', 生可可粉: '查不到：抖音商城没有核过的同款价（需人工用 smart-search 查后登记）',
+    西红柿: '主人购入价或已有北京价，保留', 鸡蛋: '主人购入价或已有北京价，保留', 散牧散养水牛酸奶: '主人购入价或已有北京价，保留', 生可可粉: '写入',
     紫苏籽油: '写入', 真空免煮水果甜玉米段: '写入', '森昀100%黑巧克力': '主人购入价或已有北京价，保留',
     '糖友厨房乳清蛋白威化（清新柠檬味）': '主人购入价或已有北京价，保留', '糖学友咸乳酪夹心餐包': '主人购入价或已有北京价，保留', 鲤鱼: '写入', 洋葱: '写入',
+    查无此价: '查不到：抖音商城没有核过的同款价（需人工用 smart-search 查后登记）',
   });
   const onion = prices.find((item) => item.entry['食物名称'] === '洋葱');
   assert.deepEqual([onion.channel, onion.fields['单价（元/500g）'], onion.catalog], ['xinfadi', 0.8, { '最近购入价（元）': 0.8, '包装净重（g）': 500 }]);
@@ -119,7 +120,7 @@ test('价格计划：武汉价重查新发地，没价的查，主人购入价�
   assert.match(text, /美式咖啡 210 g ≈ 210 g → 无条目（美式咖啡）（未匹配）/);
   assert.match(text, /未匹配常吃食物（不自动新建）：美式咖啡/);
   assert.match(text, /洋葱：新发地 2026-12-03 葱头（黄）最低 0.75 \/ 平均 0.8 \/ 最高 0.85 元\/斤 → 0.8 元\/500g；最近购入价 1.4 → 0.8/);
-  assert.match(text, /生可可粉（抖音）：查不到/);
+  assert.match(text, /查无此价（抖音）：查不到/);
 });
 
 test('餐次计划项带上事件备注、餐次与时刻，供食物解析使用', () => {
@@ -192,16 +193,20 @@ test('备注有总计且全部匹配时：逐项累加偏差超过 10% 的营养
 
 const entry = (kcal, low = null, high = null) => ({ '整餐热量录入（kcal）': kcal, '热量来源': ['豆包估算'], '热量区间下限（kcal）': low, '热量区间上限（kcal）': high });
 
-test('整餐热量字段：事件表摄入热量优先；没有时备注的约数取值、区间取中位并记上下限；事件表有值时备注区间照补；两处都没有为空', () => {
+test('整餐热量字段：事件表摄入热量优先；没有时备注的约数取值、区间取中位并记上下限；事件表有值时备注区间照补；有食物无热量为空，既无热量也无食物按默认 500 kcal', () => {
   const dinner = realMeals[2].note;
-  assert.deepEqual(mealEnergyFields({ note: dinner, energy: 370 }), entry(370));
+  assert.deepEqual(mealEnergyFields({ note: dinner, energy: 370 }), { ...entry(370), '整餐碳水录入（g）': 26, '整餐蛋白质录入（g）': 48 });
+  // 连写「大卡蛋白25g碳水27g脂肪16g」：大卡/千卡后面紧贴营养标签也要正确识别，并写进整餐营养录入。
+  assert.deepEqual(mealEnergyFields({ note: '米饭鸡蛋合计500大卡蛋白25g碳水27g脂肪16g膳食纤维6g', energy: null }),
+    { ...entry(500), '整餐碳水录入（g）': 27, '整餐蛋白质录入（g）': 25, '整餐脂肪录入（g）': 16, '整餐纤维录入（g）': 6 });
   assert.deepEqual(mealEnergyFields({ note: '中午吃了炒菜和米饭，约 600 kcal', energy: null }), entry(600));
   assert.deepEqual(mealEnergyFields({ note: '晚餐 550–650 kcal', energy: null }), entry(600, 550, 650));
   assert.deepEqual(mealEnergyFields({ note: '约 600 kcal', energy: 500 }), entry(500));
   assert.deepEqual(mealEnergyFields({ note: '550–650 kcal', energy: 500 }), entry(500, 550, 650));
   // 11-26 早餐那种只填了热量、备注为空的事件行；数字字符串也认，0 当作没填。
   assert.deepEqual(mealEnergyFields({ note: '', energy: '450' }), entry(450));
-  assert.deepEqual([mealEnergyFields({ note: realMeals[0].note, energy: null }), mealEnergyFields({ note: '', energy: 0 }), mealEnergyFields({ note: '', energy: undefined })], [{}, {}, {}]);
+  const fallback = { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] };
+  assert.deepEqual([mealEnergyFields({ note: realMeals[0].note, energy: null }), mealEnergyFields({ note: '', energy: 0 }), mealEnergyFields({ note: '', energy: undefined })], [{}, fallback, fallback]);
 });
 
 test('简述型备注：只写「吃了啥」加大致热量时不建明细、不新建条目、不报错；估算的热量即使全部匹配也不拿去缩放明细', () => {
@@ -391,13 +396,13 @@ test('补条目后重跑：上次的兜底行就地更新（挂条目、营养�
   assert.equal(update.id, 'recDetail0');
   // 营养：条目每 100 g × 30 g → 60 kcal / 碳水 3.6 / 纤维 0.6；成本 10 元 × 30 / 200 = 1.5；估算方式按条目「包装营养成分表」记包装标签。
   assert.deepEqual(update.fields, {
-    常吃食物: [{ id: 'recSauce' }], '热量录入（kcal）': 60, '碳水录入（g）': 3.6, '纤维录入（g）': 0.6, '本次成本（元）': 1.5, 估算方式: ['包装标签'],
+    常吃食物: [{ id: 'recSauce' }], '热量录入（kcal）': 60, '碳水录入（g）': 3.6, '蛋白质录入（g）': 1.5, '脂肪录入（g）': 4.5, '纤维录入（g）': 0.6, '本次成本（元）': 1.5, 估算方式: ['包装标签'],
     备注: `${autoNote}（早餐 2026-12-03 07:30）；原文「鸡蛋酱30g」→ 鸡蛋酱，称重`,
   });
   // 套用更新后表里还是那 2 行：鸡蛋酱那一行已挂条目、营养来自条目；杂粮饭那一行原样。
   const after = table.map((row) => row.record_id === update.id ? { ...row, ...update.fields } : row);
   assert.equal(after.length, 2);
-  assert.deepEqual(after[0], { record_id: 'recDetail0', 食物: '鸡蛋酱', 所属餐次: [{ id: 'mSauce' }], 常吃食物: [{ id: 'recSauce' }], 实际份量: 30, 份量单位: 'g', '实际重量（g）': 30, '热量录入（kcal）': 60, '碳水录入（g）': 3.6, '纤维录入（g）': 0.6, '本次成本（元）': 1.5, 估算方式: ['包装标签'], 备注: `${autoNote}（早餐 2026-12-03 07:30）；原文「鸡蛋酱30g」→ 鸡蛋酱，称重` });
+  assert.deepEqual(after[0], { record_id: 'recDetail0', 食物: '鸡蛋酱', 所属餐次: [{ id: 'mSauce' }], 常吃食物: [{ id: 'recSauce' }], 实际份量: 30, 份量单位: 'g', '实际重量（g）': 30, '热量录入（kcal）': 60, '碳水录入（g）': 3.6, '蛋白质录入（g）': 1.5, '脂肪录入（g）': 4.5, '纤维录入（g）': 0.6, '本次成本（元）': 1.5, 估算方式: ['包装标签'], 备注: `${autoNote}（早餐 2026-12-03 07:30）；原文「鸡蛋酱30g」→ 鸡蛋酱，称重` });
   assert.deepEqual(after[1], table[1]);
   // 餐次备注：旧的「待补条目」行去掉，原文保留；待补条目清单为空；新条目进查价范围；预览写明就地更新。
   assert.deepEqual(rerun.notes.map((item) => item.fields['豆包原文或备注']), ['血糖仪事件备注（早餐 07:30）：鸡蛋酱 30g 杂粮饭 100g']);
@@ -429,7 +434,7 @@ test('兜底行的估算变了（类别默认值改了，如咖啡从通用改�
   assert.equal(rerun.updates.length, 1);
   assert.equal(rerun.updates[0].id, 'recCoffee');
   // 只写变化的字段：热量 42 / 碳水 8.4 / 纤维 0、备注改成饮品；重量、份量、估算方式没变不写。
-  assert.deepEqual(rerun.updates[0].fields, { '热量录入（kcal）': 42, '碳水录入（g）': 8.4, '纤维录入（g）': 0, 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「热美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正` });
+  assert.deepEqual(rerun.updates[0].fields, { '热量录入（kcal）': 42, '碳水录入（g）': 8.4, '蛋白质录入（g）': 0.6, '脂肪录入（g）': 0.4, '纤维录入（g）': 0, 备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「热美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正` });
   // 把更新套回去再跑：表里仍是那 1 行，一字不差，不再写。
   const after = { ...stale, ...rerun.updates[0].fields };
   const again = withDetailRows(planFoods({ meals: [coffee], catalog: realCatalog, details: [after] }), { catalog: realCatalog, fallback: true });
@@ -516,4 +521,75 @@ test('连写不切开（12-09）：去掉热/冰/常温/冰镇/大杯/中杯/小
   assert.deepEqual([brief(byId.mHot), byId.mHot.unparsed, byId.mHot.unmatched], [[['美式咖啡', 210, 'g', 210, '美式咖啡']], [], []]);
   assert.deepEqual(brief(byId.mLatteOnly), [['拿铁', 1, '份', 100, null]]);
   assert.deepEqual(brief(byId.mAmericanoOnly), [['美式咖啡', 1, '份', 100, '美式咖啡']]);
+});
+
+test('旧自动明细缺蛋白质/脂肪/纤维录入时重跑只补空字段，不改已有快照', () => {
+  const eggCatalog = [{ record_id: 'recEgg2', 食物名称: '鸡蛋', 别名: null, 每份单位: '个', '每份重量（g）': 55.4, '每100g能量（kcal）': 143, '每100g蛋白质（g）': 12.6, '每100g脂肪（g）': 9.9, '每100g碳水（g）': 1.3, '每100g膳食纤维（g）': 0, 营养资料来源: '包装营养成分表' }];
+  const m = meal('mEggFill', '早餐', '08:00', '一个鸡蛋');
+  const stale = { record_id: 'recOldEgg', 食物: '鸡蛋', 所属餐次: [{ id: 'mEggFill' }], 常吃食物: [{ id: 'recEgg2' }], 实际份量: 1, 份量单位: '个', '实际重量（g）': 55.4, '热量录入（kcal）': 79.22, '碳水录入（g）': 0.72, '纤维录入（g）': null, 估算方式: ['包装标签'], 备注: `${autoNote}（早餐 2026-12-03 08:00）；原文「一个 鸡蛋」→ 鸡蛋，常吃食物每个 55.4 g` };
+  const plan = withDetailRows(planFoods({ meals: [m], catalog: eggCatalog, details: [stale] }), { catalog: eggCatalog, fallback: true });
+  assert.deepEqual(plan.details, []);
+  assert.deepEqual(plan.updates.map((item) => [item.id, item.fields]), [['recOldEgg', { '蛋白质录入（g）': 7, '脂肪录入（g）': 5.5, '纤维录入（g）': 0 }]]);
+});
+
+test('称重覆盖进兜底明细（半条鱼 120g 按 120 g）；拌蔬菜未收录按蔬菜默认值建明细', () => {
+  const fishMeal = meal('mFish', '午餐', '12:11', '半条鱼 120g');
+  const fishPlan = withDetailRows(planFoods({ meals: [fishMeal], catalog }), { catalog, fallback: true });
+  const fish = fishPlan.details[0].fields;
+  assert.deepEqual([fish.食物, fish.实际份量, fish.份量单位, fish['实际重量（g）'], fish['热量录入（kcal）'], fish['蛋白质录入（g）'], fish['脂肪录入（g）'], fish['碳水录入（g）'], fish['纤维录入（g）'], fish.估算方式],
+    ['鱼', 0.5, '条', 120, 120, 20.4, 2.4, 1.2, 0, ['其他估算']]);
+  const vegMeal = meal('mVeg', '晚餐', '19:59', '然后是拌蔬菜');
+  const vegPlan = withDetailRows(planFoods({ meals: [vegMeal], catalog }), { catalog, fallback: true });
+  const veg = vegPlan.details[0].fields;
+  assert.deepEqual([veg.食物, veg.实际份量, veg.份量单位, veg['实际重量（g）'], veg['热量录入（kcal）'], veg['碳水录入（g）'], veg['蛋白质录入（g）'], veg['脂肪录入（g）'], veg['纤维录入（g）'], veg.估算方式],
+    ['拌蔬菜', 1, '份', 100, 30, 4.5, 1.5, 0.3, 1.5, ['其他估算']]);
+});
+
+test('餐次既无热量也无食物备注时默认按 500 kcal 估算（其他估算）；有热量或有食物备注时不触发默认 500', () => {
+  assert.deepEqual(mealEnergyFields({ note: '', energy: null }), { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] });
+  assert.deepEqual(mealEnergyFields({ note: '   ', energy: 0 }), { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] });
+  assert.deepEqual(mealEnergyFields({ note: '蛋白 20g', energy: null }), { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] });
+  assert.deepEqual(mealEnergyFields({ note: '', energy: 360 }), { '整餐热量录入（kcal）': 360, '热量来源': ['豆包估算'], '热量区间下限（kcal）': null, '热量区间上限（kcal）': null });
+  assert.deepEqual(mealEnergyFields({ note: '200ml 纯牛奶', energy: null }), {});
+});
+
+test('回归修复：nutritionOf 无克重回退与不写 0 营养、同餐合法重复相同食物、空数组等价与 planPrices 日期缓存', async () => {
+  // grams 为 null 时：有每份营养按每份*×份量回退；无每份营养返回全 null，绝不算成 0。
+  const perServingEntry = { record_id: 'recServe', 食物名称: '未知克重餐', '每100g能量（kcal）': 200, '每份热量（kcal）': 150, '每份碳水（g）': 20, '每份纤维（g）': 3 };
+  assert.deepEqual(nutritionOf({ 份量: 2, grams: null }, perServingEntry), { kcal: 300, carb: 40, fiber: 6, prot: null, fat: null });
+  const noServingEntry = { record_id: 'recNoServe', 食物名称: '散装无份重', '每100g能量（kcal）': 200, '每100g碳水（g）': 30 };
+  assert.deepEqual(nutritionOf({ 份量: 2, grams: null }, noServingEntry), { kcal: null, carb: null, fiber: null, prot: null, fat: null });
+  // 匹配到条目但量词无法换算克重（如「2 碟」）且无每份营养时，不生成全 0 营养脏明细。
+  const dishPlan = withDetailRows(planFoods({ meals: [meal('mDish', '晚餐', '18:00', '散装无份重 2 碟')], catalog: [noServingEntry] }), { catalog: [noServingEntry], fallback: true });
+  assert.deepEqual(dishPlan.details, []);
+
+  // 同餐合法重复相同食物（位置分开、重量相同）：首次建 2 条，重跑消费 2 条幂等。
+  const dupMeal = meal('mDup', '早餐', '08:00', '鸡蛋 2 个，鸡蛋 2 个');
+  const dupFirst = withDetailRows(planFoods({ meals: [dupMeal], catalog }), { catalog, fallback: true });
+  assert.equal(dupFirst.details.length, 2);
+  const dupExisting = dupFirst.details.map((item, idx) => ({ record_id: `recDup${idx}`, ...item.fields }));
+  const dupRerun = withDetailRows(planFoods({ meals: [dupMeal], catalog, details: dupExisting }), { catalog, fallback: true });
+  assert.deepEqual([dupRerun.details.length, dupRerun.updates.length], [0, 0]);
+
+  // changedFields 将空数组 [] 与 null 视为等价（不因 常吃食物: [] vs null 触发无意义更新）。
+  const staleWithEmptyArray = {
+    record_id: 'recEmptyArr', 食物: '美式咖啡', 所属餐次: [{ id: 'mEmpty' }], 常吃食物: [], 实际份量: 210, 份量单位: 'g', '实际重量（g）': 210,
+    '热量录入（kcal）': 42, '碳水录入（g）': 8.4, '蛋白质录入（g）': 0.6, '脂肪录入（g）': 0.4, '纤维录入（g）': 0, 估算方式: ['其他估算'],
+    备注: `${autoNote}（加餐 2026-12-03 10:20）；原文「热美式咖啡210g」→ 未收录，按饮品默认值估算；待补条目后重跑可校正`,
+  };
+  const emptyRerun = withDetailRows(planFoods({ meals: [meal('mEmpty', '加餐', '10:20', '热美式咖啡 210g')], catalog: realCatalog, details: [staleWithEmptyArray] }), { catalog: realCatalog, fallback: true });
+  assert.deepEqual([emptyRerun.details.length, emptyRerun.updates.length], [0, 0]);
+
+  // planPrices 缓存 xinfadiLatestDate：不传 date 查多个生鲜食物时，仅请求一次 limit=1 最新日期。
+  let latestCalls = 0;
+  const fetchImpl = async (_url, options) => {
+    const body = Object.fromEntries(options.body.entries());
+    if (body.limit === '1') {
+      latestCalls += 1;
+      return { text: async () => JSON.stringify({ list: [{ pubDate: '2026-12-03 00:00:00' }] }) };
+    }
+    return { text: async () => JSON.stringify({ list: [{ prodName: body.prodName, specInfo: '普通', lowPrice: '1', avgPrice: '2', highPrice: '3', unitInfo: '斤', pubDate: '2026-12-03 00:00:00' }] }) };
+  };
+  await planPrices([{ 食物名称: '洋葱' }, { 食物名称: '土豆' }, { 食物名称: '黄瓜' }], { priceRows: [], fetchImpl });
+  assert.equal(latestCalls, 1);
 });

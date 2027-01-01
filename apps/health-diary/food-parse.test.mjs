@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { catalogLexicon, categoryDefaults, categoryFallback, categoryOf, extractNutrition, gramsFor, inferCategory, isNutritionWord, matchFood, newEntryFields, normalizeName, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
+import { catalogLexicon, categoryDefaults, categoryFallback, categoryOf, extractNutrition, gramsFor, inferCategory, isNutritionWord, matchFood, newEntryFields, normalizeName, normalizeUnit, nutritionFor, parseFoods, resolveGrams, unitGrams } from './food-parse.mjs';
 
 const brief = ({ 名称, 份量, 单位, 重量g }) => [名称, 份量, 单位, 重量g];
 // 没有区间、不是约数的热量：estimate 的固定形状。
@@ -498,4 +498,102 @@ test('营养段省掉克数（12-11 午餐「蛋白38脂肪14碳水38」、12-12
   // 省克数只给连写的营养段：数后面隔着别的字（「蛋白 2 个」）就不是营养字段，仍按食物（蛋清）留着。
   assert.deepEqual(extractNutrition('鸡蛋 2 个 蛋白 2 个 370 kcal').total, { kcal: 370, prot: null, carb: null, fat: null });
   assert.deepEqual(parseFoods('鸡蛋 2 个 蛋白 2 个 370 kcal').items.map(brief), [['鸡蛋', 2, '个', 110], ['蛋白', 2, '个', 110]]);
+});
+
+test('连写总计：大卡/千卡后紧贴蛋白/碳水/脂肪标签仍正确归属，鸡蛋白不受影响', () => {
+  const totals = extractNutrition('米饭鸡蛋合计500大卡蛋白25g碳水27g脂肪16g');
+  assert.deepEqual(totals.total, { kcal: 500, prot: 25, carb: 27, fat: 16 });
+  assert.equal(totals.text.trim(), '米饭鸡蛋');
+  assert.deepEqual(extractNutrition('汤面570大卡碳水53g蛋白34g脂肪25g膳食纤维8g').total, { kcal: 570, prot: 34, carb: 53, fat: 25, fiber: 8 });
+  assert.deepEqual(extractNutrition('卤鸡腿690大卡蛋白59g脂肪31g碳水40g').total, { kcal: 690, prot: 59, carb: 40, fat: 31 });
+  assert.equal(extractNutrition('鸡蛋蛋白 2 个 48g').total, null);
+});
+
+test('虾与草莓按个计量：十个虾 100 g、两个草莓 30 g，不落通用兜底', () => {
+  assert.deepEqual(parseFoods('十个 虾').items.map(brief), [['虾', 10, '个', 100]]);
+  assert.deepEqual(parseFoods('两个 草莓').items.map(brief), [['草莓', 2, '个', 30]]);
+  assert.deepEqual(parseFoods('5 只虾').items.map(brief), [['虾', 5, '只', 50]]);
+});
+
+test('12-19 连写无分隔备注：份量归紧跟的名称、脂/纤缩写计入总计、蓝莓按粒、合计约数不当名字', () => {
+  // 晚餐原文没有分隔符：片归辣白菜、个归鸡腿/鸡蛋、段归甜玉米；旧解析整串错位（鸡腿 3 片、脂/纤变成食物）。
+  const dinner = parseFoods('番茄1个辣白菜3片鸡腿1个鸡蛋2个甜玉米1段353kcal蛋白38g碳水21g脂14g纤4g');
+  assert.deepEqual(dinner.items.map(brief), [['番茄', 1, '个', 150], ['辣白菜', 3, '片', 60], ['鸡腿', 1, '个', 100], ['鸡蛋', 2, '个', 110], ['甜玉米', 1, '段', 60]]);
+  assert.deepEqual(dinner.unparsed, []);
+  assert.deepEqual(dinner.total, { kcal: 353, prot: 38, carb: 21, fat: 14, fiber: 4 });
+  // 「蓝莓 5 粒」按 1.7 g/颗（与颗/个同口径），不再落通用一粒 5 g。
+  const breakfast = parseFoods('无蔗糖酸奶200g草莓2个蓝莓5粒坚果10g合计241kcal蛋白11g脂肪15g碳水16g');
+  assert.deepEqual(breakfast.items.map(brief), [['无蔗糖酸奶', 200, 'g', 200], ['草莓', 2, '个', 30], ['蓝莓', 5, '粒', 8.5], ['坚果', 10, 'g', 10]]);
+  assert.deepEqual(breakfast.total, { kcal: 241, prot: 11, carb: 16, fat: 15 });
+  // 「合计约144kcal」：合计随约数热量一起抽走，不粘成食物名；带约数仍算大致估算。
+  const snack = parseFoods('坚果脆辣小条魔芋威化合计约144kcal蛋白6g脂肪9g碳水9g纤维6g钠244mg');
+  assert.deepEqual(snack.items.map(brief), [['坚果脆辣小条魔芋威化', 1, '份', 100]]);
+  assert.deepEqual(snack.total, { kcal: 144, prot: 6, carb: 9, fat: 9, fiber: 6, sodium: 244 });
+  assert.deepEqual(snack.estimate, { low: null, high: null, hedged: true });
+  // 卤蛋按蛋类（一个个 55 g）算亲和：「卤蛋2个辣白菜」的 2 个归卤蛋，不被辣白菜抢走。
+  const dinner17 = parseFoods('卤鸡腿2个卤蛋2个辣白菜蘑菇彩椒杂粮饭100g690大卡蛋白59g脂肪31g碳水40g');
+  assert.deepEqual(dinner17.items.map(brief), [['卤鸡腿', 2, '个', 200], ['卤蛋', 2, '个', 110], ['辣白菜', 1, '份', 100], ['蘑菇', 1, '份', 100], ['彩椒', 1, '份', 100], ['杂粮饭', 100, 'g', 100]]);
+});
+
+test('2026-12-20 与 12-16/12-17 口语写法：3 分一根按 1/3 根、「加上」只是连词、燕麦脆归欧扎克全麦脆', () => {
+  // 主人 2026-12-21 更正：是三分之一根，不是食物「分」。此前会多出一条「分 300 g」。
+  const corn = parseFoods('3 分一根甜玉米');
+  assert.deepEqual(corn.items.map(brief), [['甜玉米', 0.333, '根', 33.3]]);
+  assert.deepEqual(corn.unparsed, []);
+  assert.deepEqual(parseFoods('三分之一根甜玉米').items.map(brief), [['甜玉米', 0.333, '根', 33.3]]);
+  assert.deepEqual(parseFoods('加上魔芋面包 1 个').items.map(brief), [['魔芋面包', 1, '个', 100]]);
+  assert.equal(normalizeName('加上燕麦脆'), '欧扎克全麦脆');
+});
+
+
+test('2026-12-25 更正：采集器脱落是备注不是食物、连写的 1/3 甜玉米、半条鱼 120g、然后是拌蔬菜', () => {
+  // 12-24 早餐原文「…一个乳酪餐包1/3甜玉米采集器脱落」：「采集器脱落」是采集器状态不是食物；1/3 甜玉米从连写里拆出，按 1/3 个（每段 60 g）≈ 20 g。
+  const breakfast = parseFoods('一个西红柿200g 的无糖酸奶25g 坚果6 个蓝莓5g 可可粉 一个乳酪餐包1/3甜玉米采集器脱落');
+  assert.deepEqual(breakfast.items.map(brief), [['西红柿', 1, '个', 150], ['酸奶', 200, 'g', 200], ['坚果', 25, 'g', 25], ['蓝莓', 6, '个', 10.2], ['可可粉', 5, 'g', 5], ['乳酪餐包', 1, '个', 48], ['甜玉米', 0.333, '个', 20]]);
+  assert.deepEqual(breakfast.unparsed, []);
+  // 12-23 午餐「半条鱼 120g」：后面的 120 g 是这条鱼的称重（按 120 g 算），不再落成「只有份量没有食物名」。
+  const lunch = parseFoods('一个西红柿\n一个罗马生菜\n半条鱼 120g\n一个鸡胸肉排\n120g 杂粮杂豆饭');
+  assert.deepEqual(lunch.items.map(brief), [['西红柿', 1, '个', 150], ['罗马生菜', 1, '个', 150], ['鱼', 0.5, '条', 120], ['鸡胸肉排', 1, '个', 100], ['杂粮杂豆饭', 120, 'g', 120]]);
+  assert.deepEqual(lunch.unparsed, []);
+  // 12-23 晚餐「一个 乳酪餐包  然后是拌蔬菜」：「然后是」是连词，拌蔬菜单独成条，不再并进餐包名。
+  const dinner = parseFoods('一个西红柿 一个去皮卤鸭腿 一个 乳酪餐包  然后是拌蔬菜', { lexicon: catalogLexicon([{ 食物名称: '糖学友咸乳酪夹心餐包', 别名: '乳酪餐包' }]) });
+  assert.deepEqual(dinner.items.map(brief), [['西红柿', 1, '个', 150], ['去皮卤鸭腿', 1, '个', 100], ['乳酪餐包', 1, '个', 48], ['拌蔬菜', 1, '份', 100]]);
+  assert.deepEqual(dinner.unparsed, []);
+  // 称重覆盖不退化成一次半份追加：「200ml 牛奶 半根香蕉」照旧是牛奶 200 ml + 香蕉半根。
+  assert.deepEqual(parseFoods('200ml 牛奶 半根香蕉').items.map(brief), [['牛奶', 200, 'ml', 200], ['香蕉', 0.5, '根', 50]]);
+});
+
+test('2026-12-28：空格后的“N 个X”份量归后面紧跟的名称；量词后带空格或连写仍归前面', () => {
+  const lexicon = catalogLexicon([{ 食物名称: '春卷' }, { 食物名称: '餐包' }]);
+  const dinner = parseFoods('蛋炒饭  5 个鸡肉串 3 个鸡翅 4 个春卷 米饭吃了 50g 餐包一个', { lexicon });
+  assert.deepEqual(dinner.items.map(brief), [['蛋炒饭', 1, '份', 100], ['鸡肉串', 5, '个', 500], ['鸡翅', 3, '个', 300], ['春卷', 4, '个', 400], ['米饭', 50, 'g', 50], ['餐包', 1, '个', 48]]);
+  assert.deepEqual(dinner.unparsed, []);
+  // 量词后面也隔空格（鸡蛋 2 个 甜玉米 1 段）或连写（鸡蛋2个甜玉米1段）时仍按名称在前。
+  assert.deepEqual(parseFoods('鸡蛋 2 个 甜玉米 1 段').items.map(brief), [['鸡蛋', 2, '个', 110], ['甜玉米', 1, '段', 60]]);
+  assert.deepEqual(parseFoods('鸡蛋2个甜玉米1段').items.map(brief), [['鸡蛋', 2, '个', 110], ['甜玉米', 1, '段', 60]]);
+});
+
+test('回归修复：normalizeUnit 别名映射、categoryOf 分类对齐、钠单位大小写与省略、非法数字防御、kJ 精确换算', () => {
+  assert.equal(normalizeUnit('小碗'), '碗');
+  assert.equal(normalizeUnit('大杯'), '杯');
+  assert.equal(normalizeUnit('小份儿'), '份');
+  assert.deepEqual(parseFoods('1小碗米饭 1大杯美式咖啡').items.map(brief), [['米饭', 1, '碗', 200], ['美式咖啡', 1, '杯', 250]]);
+  // categoryOf 与 inferCategory 对齐：鱼香茄子不误判水产、蛋糕/鸡蛋酱不误判蛋。
+  assert.equal(categoryOf('鱼香茄子'), '蔬菜');
+  assert.equal(categoryOf('蛋糕'), '零食');
+  assert.equal(categoryOf('鸡蛋酱'), '调味');
+  assert.equal(categoryOf('煮鸡蛋'), '蛋');
+  // 钠单位大小写不敏感与省略单位：仅 g/克 乘 1000，mg/MG 或省略单位按 mg 保留。
+  assert.equal(extractNutrition('300MG钠').total.sodium, 300);
+  assert.equal(extractNutrition('370kcal 钠 300').total.sodium, 300);
+  assert.equal(extractNutrition('370kcal 钠 1.2G').total.sodium, 1200);
+  assert.equal(extractNutrition('370kcal 钠 1.2克').total.sodium, 1200);
+  // 除零与非法连续汉字数字不产生 Infinity / NaN。
+  const zeroDiv = parseFoods('1/0 份包菜');
+  assert.equal(zeroDiv.items.some((item) => !Number.isFinite(item.份量)), false);
+  const badChinese = parseFoods('二十十个鸡蛋');
+  assert.equal(badChinese.items.some((item) => !Number.isFinite(item.份量)), false);
+  // kJ 按 1 kcal = 4.184 kJ 换算。
+  assert.equal(extractNutrition('4184kJ').total.kcal, 1000);
+  assert.equal(extractNutrition('1000kJ').total.kcal, 239);
 });

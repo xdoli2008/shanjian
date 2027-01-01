@@ -28,7 +28,7 @@ const directory = await mkdtemp(join(tmpdir(), 'shanjian-feishu-'));
 await writeFile(join(directory, 'stub.mjs'), stub);
 const log = join(directory, 'calls.log');
 process.env.SHANJIAN_LARK_CLI = join(directory, 'stub.mjs');
-const { isRateLimit, lark, rateLimitDelays, rates, recovery, retryDelays, retryable } = await import('./feishu.mjs');
+const { batchSize, isRateLimit, lark, rateLimitDelays, rates, recovery, retryDelays, retryable, scratch } = await import('./feishu.mjs');
 after(() => rm(directory, { recursive: true, force: true }));
 
 const call = (command, ...extra) => lark(['base', command, ...extra]);
@@ -135,4 +135,17 @@ test('限流按 5s / 15s / 45s 重试，闸门降半，连续成功 20 次后恢
   const resumed = Date.now();
   await call('+record-list');
   assert.ok(Date.now() - resumed < 200, `${Date.now() - resumed} ms`);
+});
+
+test('scratch cleans nested directories and preserves primary error', async () => {
+  assert.equal(batchSize, 50);
+  await assert.rejects(
+    scratch(async (dir) => {
+      const { mkdir } = await import('node:fs/promises');
+      await mkdir(join(dir, 'nested'), { recursive: true });
+      await writeFile(join(dir, 'nested', 'a.txt'), 'hi');
+      throw new Error('primary-boom');
+    }),
+    /primary-boom/,
+  );
 });

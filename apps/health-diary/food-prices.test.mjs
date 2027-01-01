@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, pickQuote, priceChannel, priceRecordFields, xinfadiQuote, xinfadiRows } from './food-prices.mjs';
+import { catalogPriceFields, douyinQuote, hasPriceRecord, needsBeijingPrice, pickQuote, priceChannel, priceKey, priceRecordFields, xinfadiLatestDate, xinfadiQuote, xinfadiRows } from './food-prices.mjs';
 
 // 新发地官网的报价行（2026-12-03 实测形状）；桩 fetch 第一次返回验证页 HTML，第二次才给 JSON。
 const row = (prodName, specInfo, lowPrice, avgPrice, highPrice, unitInfo = '斤') => ({ prodName, specInfo, lowPrice, avgPrice, highPrice, unitInfo, pubDate: '2026-12-03 00:00:00' });
@@ -46,8 +46,9 @@ test('洋葱 → 葱头、鲤鱼 → 750g-1000g 的映射走 xinfadiQuote；找�
 test('查价渠道：生鲜走新发地、包装食品走抖音、自制熟食无渠道；主人购入价和已有北京来源的条目不再查', () => {
   const channel = (entry) => priceChannel({ 食物名称: entry[0], 每份单位: entry[1], 品牌或规格: entry[2] });
   assert.deepEqual([channel(['洋葱', 'g']), channel(['鸡蛋', '个']), channel(['蓝莓', 'g']), channel(['鸡胸肉', 'g']), channel(['螺丝椒', 'g', '同青椒']), channel(['鸡蛋', '个', '带壳约63g/个'])], ['xinfadi', 'xinfadi', 'xinfadi', 'xinfadi', 'xinfadi', 'xinfadi']);
+  assert.deepEqual([channel(['草莓', 'g']), channel(['羊肉', 'g']), channel(['土豆', 'g'])], ['xinfadi', 'xinfadi', 'xinfadi']);
   assert.deepEqual([channel(['生可可粉', 'g']), channel(['紫苏籽油', 'g']), channel(['真空免煮水果甜玉米段', '段', '单段带芯']), channel(['糖学友咸乳酪夹心餐包', '个', '48g/个']), channel(['美式咖啡', 'g'])], ['douyin', 'douyin', 'douyin', 'douyin', 'douyin']);
-  assert.equal(channel(['杂粮饭（熟）', 'g']), null);
+  assert.equal(channel(['杂粮饭（熟）', 'g']), 'douyin');
   const priceRows = [
     { 食物名称: '洋葱', 市场或渠道: '武汉白沙洲农副产品市场（武汉市农业农村局公示）' },
     { 食物名称: '豆角王', 市场或渠道: '北京新发地（爱查询 · 2026-12-02 报价）' },
@@ -58,6 +59,12 @@ test('查价渠道：生鲜走新发地、包装食品走抖音、自制熟食�
   assert.equal(needsBeijingPrice({ 食物名称: '豆角王', '最近购入价（元）': 3.1 }, priceRows), false);
   assert.equal(needsBeijingPrice({ 食物名称: '鸡蛋', '最近购入价（元）': 4 }, priceRows), false);
   assert.equal(needsBeijingPrice({ 食物名称: '鲤鱼', '最近购入价（元）': null }, priceRows), true);
+  // 价格记录里已有主人实购行时，主人购入价是权威，不再查行情覆盖。
+  assert.equal(needsBeijingPrice({ 食物名称: '鸡蛋', '最近购入价（元）': 4.3 }, [{ 食物名称: '鸡蛋', 市场或渠道: '主人实购', 来源: ['主人购入'] }]), false);
+  // 京东、京东商城、什么值得买、逛丢均视为已核过的可用渠道，不重复查。
+  assert.equal(needsBeijingPrice({ 食物名称: '纳豆', '最近购入价（元）': 29.9 }, [{ 食物名称: '纳豆', 市场或渠道: '京东（燕京纳豆）' }]), false);
+  assert.equal(needsBeijingPrice({ 食物名称: '全脂牛奶（通用）', '最近购入价（元）': 41.27 }, [{ 食物名称: '全脂牛奶（通用）', 市场或渠道: '京东商城（伊利）' }]), false);
+  assert.equal(needsBeijingPrice({ 食物名称: '酸奶', '最近购入价（元）': 19.8 }, [{ 食物名称: '酸奶', 市场或渠道: '什么值得买（伊利）' }]), false);
 });
 
 test('价格记录行与常吃食物更新：新发地按元/500g、净重 500；抖音按整包价与包装；幂等键按食物+日期+渠道', async () => {
@@ -78,8 +85,22 @@ test('价格记录行与常吃食物更新：新发地按元/500g、净重 500�
   const corn = douyinQuote({ 食物名称: '真空免煮水果甜玉米段' });
   assert.deepEqual(catalogPriceFields(corn), { '最近购入价（元）': 29.9, '包装净重（g）': 1000, '包装份数': 10 });
   const cocoa = douyinQuote({ 食物名称: '生可可粉' });
-  assert.deepEqual([cocoa.avg, cocoa.date], [null, null]);
-  assert.match(cocoa.reason, /没有核过的同款价/);
+  assert.deepEqual([cocoa.avg, cocoa.date], [100.59, '2026-12-28']);
+  assert.deepEqual(catalogPriceFields(cocoa), { '最近购入价（元）': 51.3, '包装净重（g）': 255 });
+  const unknown = douyinQuote({ 食物名称: '未登记零食' });
+  assert.deepEqual([unknown.avg, unknown.date], [null, null]);
+  assert.match(unknown.reason, /没有核过的同款价/);
+  const grain = douyinQuote({ 食物名称: '杂粮饭（熟）' });
+  assert.deepEqual([grain.avg, grain.date], [3.43, '2026-12-28']);
+  assert.deepEqual(priceRecordFields({ record_id: 'recRice', 食物名称: '杂粮饭（熟）' }, grain)['来源'], ['估算']);
+  const milk = douyinQuote({ 食物名称: '全脂牛奶（通用）' });
+  assert.deepEqual([milk.avg, catalogPriceFields(milk)], [3.44, { '最近购入价（元）': 41.27, '包装净重（g）': 6000 }]);
   assert.equal(hasPriceRecord([{ 食物名称: '洋葱', 记录日期: '2026-12-03T00:00:00.000+08:00', 市场或渠道: fields['市场或渠道'] }], fields), true);
   assert.equal(hasPriceRecord([{ 食物名称: '洋葱', 记录日期: '2026-12-02T00:00:00.000+08:00', 市场或渠道: fields['市场或渠道'] }], fields), false);
+  // UTC Z 时间按上海时区解析日期：2026-12-02T16:00:00.000Z === 2026-12-03 00:00 +08:00。
+  assert.equal(hasPriceRecord([{ 食物名称: '洋葱', 记录日期: '2026-12-02T16:00:00.000Z', 市场或渠道: fields['市场或渠道'] }], fields), true);
+  assert.equal(priceKey({ 食物名称: '洋葱', 记录日期: '2026-12-02T16:00:00.000Z', 市场或渠道: '新发地' }), '洋葱|2026-12-03|新发地');
+  // pubDate 为空时不抛异常。
+  assert.equal(await xinfadiLatestDate(stub([[{ prodName: '葱头', pubDate: null }]]), fast), null);
+  assert.equal(pickQuote([{ prodName: '葱头', specInfo: '黄', lowPrice: '0.75', avgPrice: '0.8', highPrice: '0.85', unitInfo: '斤', pubDate: null }], { prodName: '葱头', name: '洋葱' }).date, null);
 });

@@ -275,7 +275,7 @@ test('meal rows the owner re-typed as 纯血糖 are matched as already imported 
   const noted = { record_id: 'recUser', 记录类型: ['实际'], 餐次: ['早餐'], 进食时间: '2026-12-01T07:30:00.000+08:00', 餐前血糖: 6.9, 餐后1h: 7.1, 血糖采样详情: '来源为用户提供的早餐血糖记录。' };
   const kept = buildPlan({ analysis, file: parsed, overwrite: true, existing: { ...existing, meals: new Map([['2026-12-01 07:30', noted]]) } }).mealUpserts.find((entry) => entry.key === '2026-12-01 07:30');
   assert.deepEqual(Object.keys(kept.fields), ['餐次名称', '餐后2h', '餐后3h', '餐后4h', '2h采样时间', '下次进食时间']);
-  assert.deepEqual(kept.skipped.filter(({ reason }) => reason === '受保护').map(({ key }) => key), ['餐次', '记录类型', '进食时间', '餐前血糖', '餐后1h', '血糖采样详情']);
+  assert.deepEqual(kept.skipped.filter(({ reason }) => reason === '受保护').map(({ key }) => key), ['餐次', '记录类型', '进食时间', '餐前血糖', '餐后1h', '血糖采样详情', '整餐热量录入（kcal）', '热量来源']);
 });
 
 const mealRow = (id, time, slot, extra = {}) => ({ record_id: id, 餐次: [slot], 记录类型: ['纯血糖'], 进食时间: `2026-12-01T${time}:00.000+08:00`, ...extra });
@@ -372,7 +372,7 @@ test('事件表的摄入热量与备注里的估算写进整餐热量录入并�
     '2026-12-01 07:30': {},
     '2026-12-01 12:00': { '整餐热量录入（kcal）': 600, '热量来源': ['豆包估算'] },
     '2026-12-01 15:00': { '整餐热量录入（kcal）': 600, '热量来源': ['豆包估算'], '热量区间下限（kcal）': 550, '热量区间上限（kcal）': 650 },
-    '2026-12-01 18:30': { '整餐热量录入（kcal）': 370, '热量来源': ['豆包估算'] },
+    '2026-12-01 18:30': { '整餐热量录入（kcal）': 370, '热量来源': ['豆包估算'], '整餐碳水录入（g）': 26, '整餐蛋白质录入（g）': 48 },
     '2026-12-02 02:00': { '整餐热量录入（kcal）': 500, '热量来源': ['豆包估算'] },
   });
   assert.equal('整餐热量录入（kcal）' in mealFields('2026-12-01', analysis.days[0].reactions[0], 'grid.xlsx'), false);
@@ -392,21 +392,49 @@ test('行里已有整餐热量录入（主人手填或上次导入）就不被�
   const hand = mealRow('recHand', '18:30', '晚餐', { 记录类型: ['实际'], '整餐热量录入（kcal）': 450, '热量来源': ['实测'] });
   const existing = { ...none, meals: new Map([[key, hand]]) };
   const kept = buildPlan({ analysis, file: estimated, existing }).mealUpserts.find((item) => item.key === key);
-  assert.deepEqual([kept.id, energyOf(kept), energyReasons(kept)], ['recHand', {}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值' }]);
+  assert.deepEqual([kept.id, energyOf(kept), energyReasons(kept)], ['recHand', {}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值', '整餐碳水录入（g）': '已有值', '整餐蛋白质录入（g）': '已有值' }]);
   const forced = buildPlan({ analysis, file: estimated, existing, overwrite: true }).mealUpserts.find((item) => item.key === key);
-  assert.deepEqual([energyOf(forced), energyReasons(forced)], [{}, { '整餐热量录入（kcal）': '受保护', '热量来源': '受保护' }]);
+  assert.deepEqual([energyOf(forced), energyReasons(forced)], [{}, { '整餐热量录入（kcal）': '受保护', '热量来源': '受保护', '整餐碳水录入（g）': '受保护', '整餐蛋白质录入（g）': '受保护' }]);
   // 手填的录入但来源还空着（11-26 早餐的情形）：事件表的值与手填不一致时，来源照样不写。
   const unlabeled = { ...none, meals: new Map([[key, mealRow('recManual', '18:30', '晚餐', { 记录类型: ['实际'], '整餐热量录入（kcal）': 450 })]]) };
   const quiet = buildPlan({ analysis, file: estimated, existing: unlabeled }).mealUpserts.find((item) => item.key === key);
-  assert.deepEqual([energyOf(quiet), energyReasons(quiet)], [{}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值' }]);
+  assert.deepEqual([energyOf(quiet), energyReasons(quiet)], [{}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值', '整餐碳水录入（g）': '已有值', '整餐蛋白质录入（g）': '已有值' }]);
   // 上次导入写过 370 / 豆包估算：再跑是「已一致」，零写入。
   const done = { ...none, meals: new Map([[key, mealRow('recDone', '18:30', '晚餐', { '整餐热量录入（kcal）': 370, '热量来源': ['豆包估算'] })]]) };
   const rerun = buildPlan({ analysis, file: estimated, existing: done }).mealUpserts.find((item) => item.key === key);
-  assert.deepEqual([energyOf(rerun), energyReasons(rerun)], [{}, { '整餐热量录入（kcal）': '已一致', '热量来源': '已一致' }]);
+  assert.deepEqual([energyOf(rerun), energyReasons(rerun)], [{ '整餐碳水录入（g）': 26, '整餐蛋白质录入（g）': 48 }, { '整餐热量录入（kcal）': '已一致', '热量来源': '已一致' }]);
   // 人工照事件表填过同样的 370、来源空着：录入已一致，来源补上「豆包估算」。
   const sameValue = { ...none, meals: new Map([[key, mealRow('recSame', '18:30', '晚餐', { 记录类型: ['实际'], '整餐热量录入（kcal）': 370 })]]) };
   const filled = buildPlan({ analysis, file: estimated, existing: sameValue }).mealUpserts.find((item) => item.key === key);
-  assert.deepEqual([energyOf(filled), energyReasons(filled)], [{ '热量来源': ['豆包估算'] }, { '整餐热量录入（kcal）': '已一致' }]);
+  assert.deepEqual([energyOf(filled), energyReasons(filled)], [{ '热量来源': ['豆包估算'], '整餐碳水录入（g）': 26, '整餐蛋白质录入（g）': 48 }, { '整餐热量录入（kcal）': '已一致' }]);
+});
+
+test('餐次既无热量也无食物备注时默认写入 500 kcal（其他估算），不覆盖已有明细热量或手记餐次，且重跑幂等', () => {
+  const blankFile = { ...parsed, meals: [
+    { start: shanghai('2026-12-01', '07:30'), slot: '早餐', note: '', energy: 360 },
+    { start: shanghai('2026-12-01', '12:00'), slot: '午餐', note: '', energy: null },
+    { start: shanghai('2026-12-01', '18:30'), slot: '晚餐', note: '', energy: null },
+    { start: shanghai('2026-12-01', '20:00'), slot: '加餐', note: '200ml 纯牛奶', energy: null },
+  ] };
+  const analysis = analyze(blankFile);
+  const fresh = buildPlan({ analysis, file: blankFile, existing: none });
+  const byKey = Object.fromEntries(fresh.mealUpserts.map((item) => [item.key, item]));
+  assert.deepEqual(energyOf(byKey['2026-12-01 07:30']), { '整餐热量录入（kcal）': 360, '热量来源': ['豆包估算'] });
+  assert.deepEqual(energyOf(byKey['2026-12-01 12:00']), { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] });
+  assert.deepEqual(energyOf(byKey['2026-12-01 18:30']), { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] });
+  assert.deepEqual(energyOf(byKey['2026-12-01 20:00']), {});
+  // 已有明细热量（整餐录入为空）或已有备注的餐次：默认 500 不覆盖；已是默认 500 的重跑零写入；Excel 导入的空行会补 500。
+  const withDetail = mealRow('recDetail', '12:00', '午餐', { '热量（kcal）': '420', '血糖采样详情': '来源：连续血糖 Excel（old.xlsx）。' });
+  const emptyExcel = mealRow('recEmpty', '18:30', '晚餐', { '血糖采样详情': '来源：连续血糖 Excel（old.xlsx）。' });
+  const existing = { ...none, meals: new Map([['12:00', withDetail], ['18:30', emptyExcel]]) };
+  const plan = buildPlan({ analysis, file: blankFile, existing });
+  const lunch = plan.mealUpserts.find((item) => item.key === '2026-12-01 12:00');
+  const dinner = plan.mealUpserts.find((item) => item.key === '2026-12-01 18:30');
+  assert.deepEqual([energyOf(lunch), energyReasons(lunch)], [{}, { '整餐热量录入（kcal）': '已有值', '热量来源': '已有值' }]);
+  assert.deepEqual(energyOf(dinner), { '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'] });
+  const saved = mealRow('recSaved', '18:30', '晚餐', { '热量（kcal）': '500', '整餐热量录入（kcal）': 500, '热量来源': ['其他估算'], '血糖采样详情': '来源：连续血糖 Excel（grid.xlsx）。' });
+  const rerun = buildPlan({ analysis, file: blankFile, existing: { ...none, meals: new Map([['18:30', saved]]) } }).mealUpserts.find((item) => item.key === '2026-12-01 18:30');
+  assert.deepEqual([energyOf(rerun), energyReasons(rerun)], [{}, { '整餐热量录入（kcal）': '已一致', '热量来源': '已一致' }]);
 });
 
 test('a resumed run reuses recorded ids and uploads instead of creating again', () => {
@@ -443,8 +471,38 @@ test('the single-instance lock refuses a second holder and takes over a stale lo
     await writeFile(path, 'not json');
     const stale = await acquireLock(path);
     await stale.release();
+    // 重复 release 忽略 ENOENT，不抛错。
+    await stale.release();
     await assert.rejects(readFile(path), { code: 'ENOENT' });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('analyze sorts and deduplicates samples, excludes conflicting timestamps, and includes first-day 00:00–06:00 in 夜间 slot', () => {
+  const t1 = shanghai('2026-12-01', '02:00');
+  const t2 = shanghai('2026-12-01', '03:00');
+  const t3 = shanghai('2026-12-01', '10:00');
+  // 乱序 + 重复同值（t1）+ 冲突异值（t3）+ 首日凌晨高血糖（t2=12.0 应计入夜间高血糖%）。
+  const messy = {
+    samples: [[t3, 6.0], [t2, 12.0], [t1, 5.0], [t1, 5.0], [t3, 9.9]],
+    meals: [],
+    exercises: [],
+  };
+  const analysis = analyze(messy);
+  assert.equal(analysis.period.count, 2);
+  assert.deepEqual([...analysis.conflicts], [t3]);
+  const night = analysis.slots.find((slot) => slot.name === '夜间');
+  assert.equal(night.count, 2);
+  assert.equal(night.normal, 50);
+  assert.equal(night.high, 50);
+});
+
+test('same() does not treat non-ISO strings like "1" and "01" as equal timestamps, and recordedMeal ignores invalid 进食时间', () => {
+  const merged = mergeFields({ note: '01' }, { note: '1' }, { overwrite: false });
+  assert.deepEqual(merged, { fields: {}, skipped: [{ key: 'note', reason: '已有值' }] });
+  const analysis = analyze(parsed);
+  const badMeal = { record_id: 'recBad', 餐次: ['早餐'], 记录类型: ['实际'], 进食时间: 'not-a-date', 餐前血糖: 6.5 };
+  const context = { file: parsed, overwrite: false, attach: false, meals: new Map([['bad', badMeal]]), resumed: { ids: {}, attachments: [] } };
+  assert.doesNotThrow(() => planDay(analysis.days[0], null, context));
 });

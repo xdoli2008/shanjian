@@ -1,5 +1,6 @@
 import json
 import math
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -11,10 +12,30 @@ except ModuleNotFoundError:
 
 def timestamp(value):
     if not isinstance(value, datetime):
-        value = datetime.fromisoformat(str(value).strip())
+        text = str(value).strip()
+        match = re.match(
+            r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$",
+            text,
+        )
+        if match:
+            year, month, day, hour, minute, second, frac, tz = match.groups()
+            iso = f"{year}-{int(month):02d}-{int(day):02d}"
+            if hour is not None:
+                iso += f"T{int(hour):02d}:{int(minute):02d}:{int(second or 0):02d}"
+                if frac is not None:
+                    iso += f".{frac}"
+                if tz is not None:
+                    iso += tz
+            value = datetime.fromisoformat(iso)
+        else:
+            value = datetime.fromisoformat(text)
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone(timedelta(hours=8)))
     return int(value.timestamp() * 1000)
+
+
+def cell_at(row, index):
+    return row[index] if index is not None and index < len(row) else None
 
 
 def positions(sheet, expected):
@@ -44,10 +65,14 @@ def read(path):
         for row in rows:
             if not any(cell is not None and cell != "" for cell in row):
                 continue
-            value = float(row[value_col])
+            raw_time = cell_at(row, time_col)
+            raw_value = cell_at(row, value_col)
+            if raw_time is None or raw_value is None:
+                raise ValueError("血糖值无效")
+            value = float(raw_value)
             if not math.isfinite(value) or value < 0:
                 raise ValueError("血糖值无效")
-            samples.append([timestamp(row[time_col]), value])
+            samples.append([timestamp(raw_time), value])
 
         exercises = []
         meals = []
@@ -62,7 +87,7 @@ def read(path):
             slot_col = header.index("时段") if "时段" in header else None
             note_col = header.index("事件备注") if "事件备注" in header else None
             for row in rows:
-                start, kind, name, energy, end = (row[index] for index in indexes)
+                start, kind, name, energy, end = (cell_at(row, index) for index in indexes)
                 if not start:
                     continue
                 if kind in ("运动", "活动"):
@@ -73,8 +98,8 @@ def read(path):
                         "energy": energy if isinstance(energy, (int, float)) or (isinstance(energy, str) and energy.strip()) else None,
                     })
                 elif kind == "饮食":
-                    slot = row[slot_col] if slot_col is not None and slot_col < len(row) else None
-                    note = row[note_col] if note_col is not None and note_col < len(row) else None
+                    slot = cell_at(row, slot_col)
+                    note = cell_at(row, note_col)
                     meals.append({"start": timestamp(start), "slot": str(slot).strip() if slot else "", "note": str(note).strip() if note else "", "energy": kcal(energy)})
         return {"samples": samples, "exercises": exercises, "meals": meals}
     finally:

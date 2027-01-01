@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdtemp, readFile, readdir, rmdir, unlink, writeFile, access, stat } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile, access, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { parseGlucoseExcel, scratchName } from './excel.mjs';
 
@@ -14,12 +14,14 @@ const fields = {
     '血糖最低时间', '血糖最高时间',
     '凌晨', '早餐前', '早餐后2h', '午餐前', '午餐后2h', '晚餐前', '晚餐后2h', '睡前',
     '步数', '活动时长（分钟）', '活动热量（kcal）', '运动明细', '血糖 Excel', '运动后血糖（mmol/L）', '运动后血糖时间', '数据来源和备注'],
-  '餐次记录': ['餐次名称', '餐次', '记录类型', '进食时间', '所属日记', '热量（kcal）', '碳水（g）',
-    '整餐热量录入（kcal）', '热量来源', '热量区间下限（kcal）', '热量区间上限（kcal）',
+  '餐次记录': ['餐次名称', '餐次', '记录类型', '进食时间', '所属日记', '热量（kcal）', '碳水（g）', '蛋白质（g）', '脂肪（g）', '纤维（g）',
+    '整餐热量录入（kcal）', '整餐碳水录入（g）', '整餐蛋白质录入（g）', '整餐脂肪录入（g）', '整餐纤维录入（g）',
+    '热量来源', '热量区间下限（kcal）', '热量区间上限（kcal）',
     '餐前血糖', '餐后1h', '餐后2h', '餐后3h', '餐后4h', '2h采样时间', '2h变化',
     '血糖采样详情', '跨餐时点', '下次进食时间', '豆包原文或备注'],
-  '食物明细': ['食物', '所属餐次', '实际份量', '份量单位', '实际重量（g）',
-    '热量（kcal）', '碳水（g）', '纤维（g）', '热量录入（kcal）', '碳水录入（g）', '纤维录入（g）', '本次成本（元）', '备注'],
+  '食物明细': ['食物', '所属餐次', '常吃食物', '实际份量', '份量单位', '实际重量（g）',
+    '热量（kcal）', '碳水（g）', '蛋白质（g）', '脂肪（g）', '纤维（g）', '热量录入（kcal）', '碳水录入（g）',
+    '蛋白质录入（g）', '脂肪录入（g）', '纤维录入（g）', '本次成本（元）', '估算方式', '备注'],
   '常吃食物': ['食物名称', '别名', '品牌或规格', '每份单位', '每份重量（g）', '每份热量（kcal）', '每份碳水（g）',
     '每份纤维（g）', '来源和备注', '最近购入价（元）', '包装份数', '包装净重（g）',
     '配料表', '营养资料来源', '每100g能量（kcal）', '每100g蛋白质（g）', '每100g脂肪（g）',
@@ -127,13 +129,15 @@ async function invoke(args, cwd) {
   } catch (error) {
     let reason = error.killed ? '请求超时' : (error.code ?? error.name);
     if (error.stderr) {
+      let extra = null;
       try {
         const { error: remote } = JSON.parse(error.stderr);
-        if (remote) reason = [remote.message, remote.code].filter(Boolean).join('，');
+        if (remote) extra = [remote.message, remote.code].filter(Boolean).join('，');
       } catch (parseError) {
         if (!(parseError instanceof SyntaxError)) throw parseError;
-        reason = error.stderr.split(/\r?\n/).find(Boolean) || reason;
+        extra = error.stderr.split(/\r?\n/).find(Boolean) || null;
       }
+      if (extra) reason = error.killed ? `请求超时：${extra}` : extra;
     }
     const failure = new Error(redact(`飞书 ${command} 失败（${reason}）。请检查网络与飞书登录后重试。`));
     failure.reason = reason;
@@ -206,7 +210,9 @@ async function baseArgs(command, table) {
     context = undefined;
     throw error;
   }));
-  return ['base', command, '--base-token', token, '--table-id', tables.get(table), '--as', 'user'];
+  const tableId = tables.get(table);
+  if (!tableId) throw new Error(`飞书健康日记缺少「${table}」表。`);
+  return ['base', command, '--base-token', token, '--table-id', tableId, '--as', 'user'];
 }
 
 export async function scratch(work) {
@@ -214,8 +220,7 @@ export async function scratch(work) {
   try {
     return await work(directory);
   } finally {
-    for (const name of await readdir(directory)) await unlink(join(directory, name));
-    await rmdir(directory);
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -242,37 +247,60 @@ export async function records(table, filter, projection = fields[table]) {
   });
 }
 
+export const batchSize = 50;
+function chunks(items, size = batchSize) {
+  const result = [];
+  for (let index = 0; index < items.length; index += size) result.push(items.slice(index, index + size));
+  return result;
+}
+
 export async function recordsByIds(table, ids, projection = fields[table]) {
   if (!ids.length) return [];
-  const args = await baseArgs('+record-get', table);
-  for (const field of projection) args.push('--field-id', field);
-  for (const id of ids) args.push('--record-id', id);
-  return scratch(async (directory) => {
-    await lark([...args, '--format', 'ndjson', '--output', 'rows.ndjson'], directory);
-    const rows = await readFile(join(directory, 'rows.ndjson'), 'utf8');
-    return rows.split(/\r?\n/).filter((line) => line.trim()).map((line) => JSON.parse(line));
-  });
+  const base = await baseArgs('+record-get', table);
+  for (const field of projection) base.push('--field-id', field);
+  const result = [];
+  for (const batch of chunks(ids)) {
+    const args = [...base];
+    for (const id of batch) args.push('--record-id', id);
+    const rows = await scratch(async (directory) => {
+      await lark([...args, '--format', 'ndjson', '--output', 'rows.ndjson'], directory);
+      const text = await readFile(join(directory, 'rows.ndjson'), 'utf8');
+      return text.split(/\r?\n/).filter((line) => line.trim()).map((line) => JSON.parse(line));
+    });
+    result.push(...rows);
+  }
+  return result;
 }
 
 export async function createRecords(table, rows) {
+  if (!rows.length) return [];
   const args = await baseArgs('+record-batch-create', table);
-  return scratch(async (directory) => {
-    await writeFile(join(directory, 'records.json'), JSON.stringify({ create_records: rows }), 'utf8');
-    const result = await lark([...args, '--json', '@records.json'], directory);
-    if (!result.ok || result.data?.ignored_fields?.length || result.data?.record_id_list?.length !== rows.length) {
-      throw new Error(`飞书「${table}」写入回执不完整。再次保存前会检查已写入的记录。`);
-    }
-    return result.data.record_id_list;
-  });
+  const ids = [];
+  for (const batch of chunks(rows)) {
+    const created = await scratch(async (directory) => {
+      await writeFile(join(directory, 'records.json'), JSON.stringify({ create_records: batch }), 'utf8');
+      const result = await lark([...args, '--json', '@records.json'], directory);
+      if (!result.ok || result.data?.ignored_fields?.length || result.data?.record_id_list?.length !== batch.length) {
+        throw new Error(`飞书「${table}」写入回执不完整。再次保存前会检查已写入的记录。`);
+      }
+      return result.data.record_id_list;
+    });
+    ids.push(...created);
+  }
+  return ids;
 }
 
 export async function updateRecords(table, updates) {
+  const entries = Object.entries(updates);
+  if (!entries.length) return;
   const args = await baseArgs('+record-batch-update', table);
-  return scratch(async (directory) => {
-    await writeFile(join(directory, 'records.json'), JSON.stringify({ update_records: updates }), 'utf8');
-    const result = await lark([...args, '--json', '@records.json'], directory);
-    if (!result.ok || result.data?.ignored_fields?.length) throw new Error(`飞书「${table}」更新回执不完整。`);
-  });
+  for (const batch of chunks(entries)) {
+    await scratch(async (directory) => {
+      await writeFile(join(directory, 'records.json'), JSON.stringify({ update_records: Object.fromEntries(batch) }), 'utf8');
+      const result = await lark([...args, '--json', '@records.json'], directory);
+      if (!result.ok || result.data?.ignored_fields?.length) throw new Error(`飞书「${table}」更新回执不完整。`);
+    });
+  }
 }
 
 export function updateRecord(table, id, fieldsToChange) {
@@ -281,16 +309,21 @@ export function updateRecord(table, id, fieldsToChange) {
 
 // 飞书把 +record-delete 列为高风险写，需要显式 --yes；导入只用它删去重时那条空的餐次行，调用方负责判定。
 export async function deleteRecords(table, ids) {
-  const args = await baseArgs('+record-delete', table);
-  for (const id of ids) args.push('--record-id', id);
-  const result = await lark([...args, '--yes']);
-  if (!result.ok) throw new Error(`飞书「${table}」删除失败。`);
+  if (!ids.length) return;
+  const base = await baseArgs('+record-delete', table);
+  for (const batch of chunks(ids)) {
+    const args = [...base];
+    for (const id of batch) args.push('--record-id', id);
+    const result = await lark([...args, '--yes']);
+    if (!result.ok) throw new Error(`飞书「${table}」删除失败。`);
+  }
 }
 
 // 附件追加到指定记录的字段；以文件所在目录为工作目录传相对路径，文件名里有中文也不受影响。
 export async function uploadAttachment(table, id, field, file) {
   const args = await baseArgs('+record-upload-attachment', table);
-  const result = await lark([...args, '--record-id', id, '--field-id', field, '--file', file.split(/[\\/]/).at(-1)], file.replace(/[\\/][^\\/]+$/, '') || '.');
+  const fullPath = resolve(file);
+  const result = await lark([...args, '--record-id', id, '--field-id', field, '--file', basename(fullPath)], dirname(fullPath));
   if (!result.ok) throw new Error(`飞书「${table}」附件上传失败。`);
   return result.data;
 }
@@ -302,7 +335,7 @@ export async function parseGlucoseFile(file) {
     await copyFile(file, join(directory, scratchName));
     return parseGlucoseExcel(directory);
   });
-  return { ...parsed, name: file.split(/[\\/]/).at(-1), path: file, size };
+  return { ...parsed, name: basename(file), path: file, size };
 }
 
 export function workbook(rowId, token) {

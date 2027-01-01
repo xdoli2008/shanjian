@@ -18,6 +18,13 @@ test('scales known consumption and preserves unknown prices', () => {
   assert.equal(portionCost(pack, { portion: 2, unit: '勺' }), null);
   assert.equal(portionCost(undefined, { cost: 0 }), 0);
   assert.equal(portionCost({ price: 12.06, packageCount: 12 }, { portion: 1, unit: '份' }), 1.01);
+  // 质量/容积单位换算：kg / 公斤 / 斤 / 两 / ml / 毫升
+  assert.equal(portionCost(pack, { portion: 0.5, unit: 'kg' }), 20);
+  assert.equal(portionCost(pack, { portion: 0.25, unit: '公斤' }), 10);
+  assert.equal(portionCost(pack, { portion: 1, unit: '斤' }), 20);
+  assert.equal(portionCost(pack, { portion: 2, unit: '两' }), 4);
+  assert.equal(portionCost(pack, { portion: 250, unit: 'ml' }), 10);
+  assert.equal(portionCost(pack, { portion: 250, unit: '毫升' }), 10);
 });
 
 test('daily status uses a strict limit and treats unknown costs as incomplete', () => {

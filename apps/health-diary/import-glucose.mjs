@@ -1,31 +1,28 @@
 // 连续血糖 Excel → 飞书健康日记：解析、计算全部派生指标、幂等写入每日总览/餐次记录/血糖报告/时段达标，并归档附件。
 // 用法：node apps/health-diary/import-glucose.mjs --file <xlsx> [--dry-run] [--no-attach] [--force-attach] [--overwrite] [--json]
-import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { link, mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateDirectory } from './cache.mjs';
 import { createRecords, deleteRecords, parseGlucoseFile, records, recordsByIds, updateRecords, uploadAttachment } from './feishu.mjs';
-import { applyFoods, describeFoodPlan, energyField, energyKeys, mealEnergyFields, pendingEntries, pendingText, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
+import { applyFoods, describeFoodPlan, energyField, energyKeys, isDefaultMealEnergy, mealEnergyFields, pendingEntries, pendingText, planFoods, planPrices, readFoodContext, touchedEntries, withDetailRows } from './food-import.mjs';
 import { eightPointKeys, eightPoints, gmi, glucoseStats, localClock, localDay, mealReactions, midnight, mealTypes, tierShares, windowSamples } from './glucose.mjs';
+import { num as number, round, shanghaiDateOf } from './utils.mjs';
 
 const hourMs = 3600000;
 const dayMs = 24 * hourMs;
-const round = (value, digits = 1) => value == null || !Number.isFinite(value) ? null : Number(value.toFixed(digits));
 const empty = (value) => value == null || value === '' || (Array.isArray(value) && !value.length);
 const iso = (at) => at == null ? null : `${localDay(at)}T${localClock(at)}:00+08:00`;
 const average = (values) => { const known = values.filter((value) => value != null); return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null; };
 const windowMean = (samples, start, end) => { const window = windowSamples(samples, start, end); return window.length ? average(window.map(([, value]) => value)) : null; };
-const number = (value) => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
-  return null;
-};
 // 飞书把时刻存成「2026-11-28T17:57:00.000+08:00」，这里生成的是不带毫秒的写法，比较时按时刻算；单选/多选字段是数组，按内容比。
+const isoPrefix = /^\d{4}-\d{2}-\d{2}/;
 const same = (left, right) => {
   if (left === right) return true;
   if (Array.isArray(left) && Array.isArray(right)) return JSON.stringify(left) === JSON.stringify(right);
-  const a = typeof left === 'string' ? Date.parse(left) : NaN;
-  const b = typeof right === 'string' ? Date.parse(right) : NaN;
+  const a = typeof left === 'string' && isoPrefix.test(left) ? Date.parse(left) : NaN;
+  const b = typeof right === 'string' && isoPrefix.test(right) ? Date.parse(right) : NaN;
   return Number.isFinite(a) && a === b;
 };
 const reportFields = ['报告名称', '周期起', '周期止', '有效测量', '总测量', '平均值MG', '标准差SD', '变异系数CV', '最低值', '最高值', '最大波动LAGE',
@@ -65,7 +62,19 @@ function firstMeal(meals, slot, before) {
 }
 
 export function analyze(parsed) {
-  const samples = parsed.samples;
+  // 按时间戳去重并升序排序：同时间戳相同值去重；不同值按冲突规则剔除并记录，避免破坏二分查找与统计。
+  const deduped = new Map();
+  const conflicts = new Set();
+  for (const [at, value] of parsed.samples) {
+    if (conflicts.has(at)) continue;
+    if (deduped.has(at) && deduped.get(at) !== value) {
+      conflicts.add(at);
+      deduped.delete(at);
+    } else {
+      deduped.set(at, value);
+    }
+  }
+  const samples = [...deduped].sort(([a], [b]) => a - b);
   const meals = [...parsed.meals].sort((left, right) => left.start - right.start);
   const dates = [...new Set(samples.map(([at]) => localDay(at)))];
   const days = dates.map((date) => {
@@ -86,6 +95,11 @@ export function analyze(parsed) {
   const inRange = (value) => value >= 3.9 && value <= 10;
   const slots = [...Object.keys(slotWindows), ...mealTypes.flatMap((type) => [`${type}前`, `${type}后`])].map((name) => {
     const windows = [];
+    // 夜间窗口跨日（23:00–次日 06:00）：导出首日补充 00:00–06:00，避免漏计首日凌晨夜间采样。
+    if (name === '夜间' && dates.length) {
+      const firstStart = midnight(dates[0]);
+      windows.push([firstStart, firstStart + 6 * hourMs]);
+    }
     for (const date of dates) {
       const start = midnight(date);
       if (name in slotWindows) {
@@ -107,10 +121,11 @@ export function analyze(parsed) {
     return { name, count: window.length, normal: share(inRange), high: share((value) => value > 10), low: share((value) => value < 3.9) };
   });
   return {
-    dates, days, slots,
+    dates, days, slots, conflicts,
     period: {
-      count: stats.count, mean: stats.mean, sd: stats.sd, cv: stats.cv, min: stats.min, max: stats.max, lage: stats.swing,
-      tir: stats.tir, tar: stats.tar, tbr: stats.tbr, ...tiers, gmi: gmi(stats.mean),
+      count: stats?.count ?? 0, mean: stats?.mean ?? null, sd: stats?.sd ?? null, cv: stats?.cv ?? null,
+      min: stats?.min ?? null, max: stats?.max ?? null, lage: stats?.swing ?? null,
+      tir: stats?.tir ?? null, tar: stats?.tar ?? null, tbr: stats?.tbr ?? null, ...tiers, gmi: gmi(stats?.mean ?? null),
       preMeal: average(perMeal.map((meal) => meal.pre)), breakfastPre: average(perMeal.filter((meal) => meal.slot === '早餐').map((meal) => meal.pre)),
       post: [0, 1, 2].map((index) => average(perMeal.map((meal) => meal.post[index]))),
     },
@@ -182,7 +197,10 @@ export function slotRows(analysis) {
 // 返回 fromMeal：被餐次记录接管的格 → 餐次记录编号。
 function recordedMeal(meals, date, type) {
   return [...meals.values()]
-    .filter((row) => row['记录类型']?.includes('实际') && row['餐次']?.includes(type) && localDay(Date.parse(row['进食时间'])) === date && !excelMeal.test(row['血糖采样详情'] ?? ''))
+    .filter((row) => {
+      const at = Date.parse(row['进食时间'] ?? '');
+      return Number.isFinite(at) && row['记录类型']?.includes('实际') && row['餐次']?.includes(type) && localDay(at) === date && !excelMeal.test(row['血糖采样详情'] ?? '');
+    })
     .sort((left, right) => Date.parse(left['进食时间']) - Date.parse(right['进食时间']))[0] ?? null;
 }
 function dayValues(day, context) {
@@ -201,10 +219,12 @@ function dayValues(day, context) {
   return { values, fromMeal };
 }
 
+const hasFoodInfo = (row) => !empty(row?.['热量（kcal）']) || !empty(row?.[mealNoteField]);
+
 // 逐字段决定写不写。跳过时记原因：已一致 / 已有值（只补空）/ 受保护（--overwrite 也不动）/ 点数未增加。
 // 点数与截至不受模式和保护限制：新数据点数更多就更新，防止半天记录再导入也不更新，也防止旧的不完整文件把完整数据改回去。
 export function mergeFields(values, row, context) {
-  const { overwrite, fromMeal = new Map() } = context;
+  const { overwrite, fromMeal = new Map(), defaultEnergy = false } = context;
   const fields = {};
   const skipped = [];
   // appRow：这行是主人照 APP/手记抄的（每日总览看备注，餐次记录看采样详情不是 Excel 导入生成的），--overwrite 也不动。
@@ -214,6 +234,8 @@ export function mergeFields(values, row, context) {
   // 行里的录入与本次算出的不一样就一起跳过，不给手填的数换来源标签；一样才补空（如 11-26 早餐人工填过 450、来源还空着）。
   const hasEnergy = !empty(row?.[energyField]);
   const otherEnergy = hasEnergy && number(row[energyField]) !== number(values[energyField]);
+  // 餐次既没写热量也没写食物时的默认 500 kcal 兜底：若飞书已有热量（含明细求和）、备注或为主人手记行，绝不拿默认值覆盖。
+  const skipDefaultEnergy = defaultEnergy && Boolean(row) && (appRow || hasFoodInfo(row));
   const decide = (key, value, current) => {
     if (fromMeal.has(key)) return same(current, value) ? '已一致' : null;
     if (key === countField || key === untilField) {
@@ -223,6 +245,7 @@ export function mergeFields(values, row, context) {
     }
     // 餐次/记录类型 是主人对餐次行的归类（实际/纯血糖），豆包原文或备注 是主人手打的原文：已有值就不动。
     if (ownerKeys.has(key) && !empty(current)) return overwrite ? '受保护' : '已有值';
+    if (skipDefaultEnergy && energyKeys.includes(key)) return same(current, value) ? '已一致' : overwrite ? '受保护' : '已有值';
     const typed = (key === mealNoteField && !empty(current)) || (energyKeys.includes(key) && hasEnergy && (key === energyField || otherEnergy || !empty(current)));
     if (typed) return same(current, value) ? '已一致' : overwrite ? '受保护' : '已有值';
     if (overwrite && !empty(current) && (eightPointKeys.includes(key) || appRow)) return '受保护';
@@ -279,7 +302,6 @@ const mealKey = (date, reaction) => `${date} ${localClock(reaction.meal.start)}`
 // 落选的空行（没热量没备注）是历史遗留的重复，删掉；落选的行也有内容时两条都留，报告里请人工合并。
 const mealTolerance = 2 * 60000;
 const mealTime = (row) => Date.parse(row['进食时间'] ?? '');
-const hasFoodInfo = (row) => !empty(row['热量（kcal）']) || !empty(row[mealNoteField]);
 const fuller = (row) => [Number(hasFoodInfo(row)), Object.entries(row).filter(([key, value]) => key !== 'record_id' && key !== '所属日记' && !mealGlucoseFields.includes(key) && !empty(value)).length];
 export function matchMeal(meals, date, meal) {
   const hits = [...meals.values()].flatMap((row) => {
@@ -298,7 +320,7 @@ export function planMeal(day, reaction, match, context) {
   const key = mealKey(day.date, reaction);
   const { row } = match;
   const ownerRow = Boolean(row) && !excelMeal.test(row['血糖采样详情'] ?? '');
-  const { fields, skipped } = mergeFields(mealFields(day.date, reaction, context.file.name), row, { ...context, ownerRow });
+  const { fields, skipped } = mergeFields(mealFields(day.date, reaction, context.file.name), row, { ...context, ownerRow, defaultEnergy: isDefaultMealEnergy(reaction.meal) });
   return { key, day: day.date, id: row?.record_id ?? context.resumed.ids[`meal:${key}`] ?? null, fields, skipped,
     duplicates: match.duplicates, conflicts: match.conflicts,
     // 事件备注（主人手写的食物）留给 food-import 解析成食物明细；旧版 Excel 没有这一列时为空串。
@@ -386,13 +408,13 @@ export function describePlan(plan, analysis, file) {
   return lines.join('\n');
 }
 
-const dayMap = (rows) => new Map(rows.map((row) => [localDay(Date.parse(row['日期'])), row]));
+const dayMap = (rows) => new Map(rows.map((row) => [shanghaiDateOf(row['日期']), row]).filter(([date]) => date));
 // 键用记录编号：同一分钟的两条（主人手记 + 导入生成）不能被 Map 吞掉一条，否则去重时看不见。
-const mealMap = (rows) => new Map(rows.filter((row) => row['进食时间']).map((row) => [row.record_id ?? `${localDay(Date.parse(row['进食时间']))} ${localClock(Date.parse(row['进食时间']))}`, row]));
+const mealMap = (rows) => new Map(rows.filter((row) => Number.isFinite(Date.parse(row['进食时间'] ?? ''))).map((row) => [row.record_id ?? `${localDay(Date.parse(row['进食时间']))} ${localClock(Date.parse(row['进食时间']))}`, row]));
 const stamp = (at) => iso(at).replace('T', ' ').slice(0, 19);
 const readDays = (analysis) => records('每日总览', [['日期', '>', `ExactDate(${stamp(midnight(analysis.dates[0]) - 60000)})`], ['日期', '<', `ExactDate(${stamp(midnight(analysis.dates.at(-1)) + dayMs)})`]]);
 // 导入生成的餐次行主人已改成记录类型「纯血糖」（不进 计入日记），匹配时两种都要认，否则会重复建。
-const readMeals = (ids) => ids.length ? records('餐次记录', [['所属日记', 'intersects', ids], ['记录类型', 'intersects', ['实际', '纯血糖']]]) : [];
+const readMeals = (ids) => ids.length ? records('餐次记录', [['所属日记', 'intersects', ids.map((id) => ({ id }))], ['记录类型', 'intersects', ['实际', '纯血糖']]]) : [];
 
 async function readExisting(analysis) {
   const dayRows = await readDays(analysis);
@@ -408,21 +430,58 @@ const lockPath = join(directory, 'import-glucose.lock');
 const progressPath = join(directory, 'import-glucose.progress.json');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 const readJson = async (path) => { try { return JSON.parse(await readFile(path, 'utf8')); } catch { return null; } };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// 读锁文件：若读到空文件（并发方刚创建尚未刷盘），短暂重试后再判断是否损坏，避免误删活锁。
+async function readLockInfo(path) {
+  for (let retry = 0; retry < 3; retry += 1) {
+    try {
+      const raw = await readFile(path, 'utf8');
+      if (raw.trim()) return JSON.parse(raw);
+      await sleep(20);
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      return null;
+    }
+  }
+  return null;
+}
+
+// 原子创建锁文件：先写含 PID 的临时文件再通过 link 原子抢占目标路径，杜绝「空文件窗口」竞态；不支持硬链接时退回 wx。
+async function createLockFile(path, payload) {
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(temp, payload, { mode: 0o600, flag: 'wx' });
+  try {
+    await link(temp, path);
+  } catch (error) {
+    if (error.code === 'EXDEV' || error.code === 'EPERM' || error.code === 'ENOTSUP') {
+      const handle = await open(path, 'wx');
+      try {
+        await handle.writeFile(payload);
+      } finally {
+        await handle.close();
+      }
+    } else {
+      throw error;
+    }
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
+}
 
 // 单实例锁：两个导入同时跑时第二个直接退出，不并行写。锁里记 PID，进程已经不在的锁视为残留并接管。
 export async function acquireLock(path = lockPath) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const payload = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() });
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const handle = await open(path, 'wx');
-      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
-      await handle.close();
-      return { release: () => unlink(path) };
+      await createLockFile(path, payload);
+      return { release: () => unlink(path).catch((error) => { if (error.code !== 'ENOENT') throw error; }) };
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const pid = number((await readJson(path))?.pid);
+      const pid = number((await readLockInfo(path))?.pid);
       if (attempt || (Number.isInteger(pid) && alive(pid))) throw new Error(`已有导入在进行（PID ${pid ?? '未知'}，锁文件 ${path}），请等它结束后再试。`);
-      await unlink(path);
+      await unlink(path).catch((unlinkError) => { if (unlinkError.code !== 'ENOENT') throw unlinkError; });
     }
   }
 }
@@ -449,10 +508,11 @@ async function execute(plan, analysis, file, options, existing, progress) {
   const freshDays = dayMap(await readDays(analysis));
   for (const item of plan.dayUpserts) if (!item.id && freshDays.has(item.date)) Object.assign(item, planDay(dayOf(item.date), freshDays.get(item.date), context));
   planAttachments(plan.dayUpserts, freshDays, context);
+  const existingDays = plan.dayUpserts.filter((item) => item.id);
   const createDays = plan.dayUpserts.filter((item) => !item.id);
   assign(createDays, createDays.length ? await createRecords('每日总览', createDays.map((item) => item.fields)) : []);
   await record('每日总览', Object.fromEntries(createDays.map((item) => [`day:${item.date}`, item.id])));
-  const updateDays = Object.fromEntries(plan.dayUpserts.filter((item) => item.id && Object.keys(item.fields).length).map((item) => [item.id, item.fields]));
+  const updateDays = Object.fromEntries(existingDays.filter((item) => Object.keys(item.fields).length).map((item) => [item.id, item.fields]));
   if (Object.keys(updateDays).length) await updateRecords('每日总览', updateDays);
 
   const freshMeals = mealMap(await readMeals(plan.dayUpserts.map((item) => item.id)));
@@ -462,11 +522,12 @@ async function execute(plan, analysis, file, options, existing, progress) {
     const match = matchMeal(freshMeals, day.date, reaction.meal);
     if (match.row) Object.assign(item, planMeal(day, reaction, match, context));
   }
+  const existingMeals = plan.mealUpserts.filter((item) => item.id);
   const createMeals = plan.mealUpserts.filter((item) => !item.id);
   const dayId = new Map(plan.dayUpserts.map((item) => [item.date, item.id]));
   assign(createMeals, createMeals.length ? await createRecords('餐次记录', createMeals.map((item) => ({ ...item.fields, 所属日记: [{ id: dayId.get(item.day) }] }))) : []);
   await record('餐次记录', Object.fromEntries(createMeals.map((item) => [`meal:${item.key}`, item.id])));
-  const updateMeals = Object.fromEntries(plan.mealUpserts.filter((item) => item.id && Object.keys(item.fields).length).map((item) => [item.id, item.fields]));
+  const updateMeals = Object.fromEntries(existingMeals.filter((item) => Object.keys(item.fields).length).map((item) => [item.id, item.fields]));
   if (Object.keys(updateMeals).length) await updateRecords('餐次记录', updateMeals);
   // 历史遗留的重复空行等保留行写完再删；挂着食物明细的不删，报告里说明。
   const redundant = plan.mealUpserts.flatMap((item) => item.duplicates);
@@ -492,10 +553,11 @@ async function execute(plan, analysis, file, options, existing, progress) {
     const fresh = new Map((await records('时段达标', [['报告名称', '==', reportName(analysis)]], ['时段'])).map((row) => [row['时段']?.[0], row]));
     for (const item of plan.slots) item.id ??= fresh.get(item.name)?.record_id ?? null;
   }
+  const existingSlots = plan.slots.filter((item) => item.id);
   const createSlots = plan.slots.filter((item) => !item.id);
   assign(createSlots, createSlots.length ? await createRecords('时段达标', createSlots.map((item) => item.fields)) : []);
   await record('时段达标', Object.fromEntries(createSlots.map((item) => [`slot:${item.name}`, item.id])));
-  const updateSlots = Object.fromEntries(plan.slots.filter((item) => item.id && Object.keys(item.fields).length).map((item) => [item.id, item.fields]));
+  const updateSlots = Object.fromEntries(existingSlots.filter((item) => Object.keys(item.fields).length).map((item) => [item.id, item.fields]));
   if (Object.keys(updateSlots).length) await updateRecords('时段达标', updateSlots);
 
   const uploading = plan.dayUpserts.filter((item) => item.attach);

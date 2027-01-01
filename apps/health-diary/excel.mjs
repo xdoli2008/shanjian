@@ -13,7 +13,7 @@ export async function parseGlucoseExcel(directory) {
       cwd: directory, env: { ...process.env, PYTHONUTF8: '1' }, windowsHide: true, timeout: 120000, maxBuffer: 32 * 1024 * 1024,
     });
     const parsed = JSON.parse(stdout);
-    if (!Array.isArray(parsed.samples) || !Array.isArray(parsed.meals)) throw new SyntaxError('结构不完整');
+    if (!Array.isArray(parsed.samples) || !Array.isArray(parsed.meals) || !Array.isArray(parsed.exercises)) throw new SyntaxError('结构不完整');
     return parsed;
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error(`连续血糖 Excel 内容无法识别（${error.message}）。`);

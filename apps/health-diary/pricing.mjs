@@ -13,9 +13,12 @@ export function servingCost(food) {
   return null;
 }
 
+const weightUnits = { g: 1, 克: 1, kg: 1000, 公斤: 1000, 千克: 1000, 斤: 500, 两: 50, ml: 1, 毫升: 1, l: 1000, 升: 1000 };
+
 function usedWeight(food) {
   if (money(food.weight)) return food.weight;
-  if (['g', '克'].includes(food.unit?.toLowerCase()) && money(food.portion)) return food.portion;
+  const factor = weightUnits[food.unit?.toLowerCase()];
+  if (factor != null && money(food.portion)) return food.portion * factor;
   return null;
 }
 
