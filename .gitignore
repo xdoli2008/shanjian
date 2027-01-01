@@ -17,6 +17,7 @@ node_modules/
 *.p12
 *.pfx
 tmp-import/
+.tmp-import/
 
 # 健康看板：血糖仪导出的原始 Excel（个人数据）与构建产物
 apps/health-diary/dashboard/data/
